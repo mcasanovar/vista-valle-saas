@@ -34,7 +34,7 @@ if (!enabled) {
       await sql.end({ timeout: 5 });
     });
 
-    it("returns confirmed reservations, unexpired holds and active blocks, excluding cancelled/expired/removed", async () => {
+    it("returns confirmed reservations, unexpired holds and active blocks, excluding cancelled/no_show/expired/removed", async () => {
       await db.insert(rooms).values({
         active: false,
         baseNightlyPriceClp: 60_000,
@@ -90,6 +90,28 @@ if (!enabled) {
         nightlyPriceClp: 60_000,
         nights: 1,
         reservationId: cancelled!.id,
+        roomId,
+        subtotalClp: 60_000,
+      });
+
+      const [noShow] = await db
+        .insert(reservations)
+        .values({
+          checkIn: "2031-02-07",
+          checkOut: "2031-02-08",
+          guestId,
+          origin: "website",
+          paymentMode: "pay_at_property",
+          publicId: "VV-calendar-no-show",
+          status: "no_show",
+          totalClp: 60_000,
+        })
+        .returning();
+      await db.insert(reservationItems).values({
+        chargesClp: 0,
+        nightlyPriceClp: 60_000,
+        nights: 1,
+        reservationId: noShow!.id,
         roomId,
         subtotalClp: 60_000,
       });

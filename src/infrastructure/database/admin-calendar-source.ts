@@ -1,6 +1,15 @@
 import "server-only";
 
-import { and, eq, gt, inArray, isNull, lt, ne, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  notInArray,
+  type SQL,
+} from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
 import { createLodgingInterval } from "@/features/availability";
@@ -71,11 +80,13 @@ function overlapsWindow(
 
 /**
  * Real occupancy for the admin calendar (task 1.1): confirmed/pending
- * reservations (excludes `cancelled`), unexpired holds, and active
- * (non-removed) blocks overlapping `filter.checkIn`/`filter.checkOut`,
- * normalized to one item shape regardless of source table. `roomId` and
- * `origin` filters apply to reservations/holds; `origin` never excludes
- * blocks, which have no origin (see spec scenario "Filtrar por origen").
+ * reservations (excludes `cancelled` and `no_show`, which follow the same
+ * "not occupying" flow - see design.md decision 8), unexpired holds, and
+ * active (non-removed) blocks overlapping
+ * `filter.checkIn`/`filter.checkOut`, normalized to one item shape
+ * regardless of source table. `roomId` and `origin` filters apply to
+ * reservations/holds; `origin` never excludes blocks, which have no origin
+ * (see spec scenario "Filtrar por origen").
  */
 export async function queryAdminCalendar(
   db: ProductionDatabase,
@@ -84,7 +95,7 @@ export async function queryAdminCalendar(
   const window = createLodgingInterval(filter.checkIn, filter.checkOut);
 
   const reservationConditions = [
-    ne(reservations.status, "cancelled"),
+    notInArray(reservations.status, ["cancelled", "no_show"]),
     overlapsWindow(reservations.checkIn, reservations.checkOut, window),
   ];
   if (filter.roomId)
