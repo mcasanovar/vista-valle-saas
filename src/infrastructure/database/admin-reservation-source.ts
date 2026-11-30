@@ -231,13 +231,14 @@ export async function listAdminReservations(
         id: detail.reservationId,
         invoiceRequested: detail.invoiceRequested,
         origin: detail.origin as ReservationOrigin,
-        // A cancelled reservation's payments are always cancelled too (see
-        // `transitionReservationState`'s cancellation branch), so its
-        // payment column reads "Cancelado" rather than "Pendiente" - never
-        // derived from `paymentStatusById`, which only distinguishes paid
-        // from not-yet-paid.
+        // A cancelled or no_show reservation's payments are always
+        // cancelled too (see `transitionReservationState`'s
+        // cancellation/no_show branch), so its payment column reads
+        // "Cancelado" rather than "Pendiente" - never derived from
+        // `paymentStatusById`, which only distinguishes paid from
+        // not-yet-paid.
         paymentStatus:
-          detail.status === "cancelled"
+          detail.status === "cancelled" || detail.status === "no_show"
             ? "cancelled"
             : (paymentStatusById.get(detail.reservationId) ?? "pending"),
         publicId: detail.publicId,

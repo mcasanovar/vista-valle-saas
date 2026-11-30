@@ -692,6 +692,45 @@ if (!enabled) {
         expect(result.rows[0]?.paymentStatus).toBe("cancelled");
       });
 
+      it("reports the listing payment status as cancelled for a no_show reservation, even if its payment was approved", async () => {
+        const room = "00000000-0000-4000-8000-000000000208";
+        await insertRoom(room);
+        const guest = await insertGuest({
+          email: "no-show-listing@example.test",
+        });
+        const reservation = await insertReservation({
+          guestId: guest.id,
+          status: "no_show",
+        });
+        await db.insert(reservationItems).values({
+          chargesClp: 0,
+          nightlyPriceClp: 60_000,
+          nights: 2,
+          reservationId: reservation.id,
+          roomId: room,
+          subtotalClp: 120_000,
+        });
+        await db.insert(payments).values({
+          amountClp: 120_000,
+          externalReference: `no-show-${reservation.id}`,
+          mode: "pay_now",
+          provider: "fintoc",
+          providerPaymentId: `pi_${reservation.id}`,
+          reservationId: reservation.id,
+          // The reservation's own transition would have cancelled this too
+          // (see transitionReservationState) - inserted directly as
+          // "approved" here to isolate the listing's own override rule from
+          // that transition.
+          status: "approved",
+        });
+
+        const result = await listAdminReservations(db, {
+          page: 1,
+          search: "no-show-listing@example.test",
+        });
+        expect(result.rows[0]?.paymentStatus).toBe("cancelled");
+      });
+
       it("combines check-in and check-out range filters with AND", async () => {
         const room = "00000000-0000-4000-8000-000000000204";
         await insertRoom(room);
@@ -977,6 +1016,64 @@ if (!enabled) {
           reservationRepository,
           roomLockGateway,
           to: "cancelled",
+        });
+
+        const [cancelledPayment] = await db
+          .select()
+          .from(payments)
+          .where(eq(payments.id, payment!.id));
+        expect(cancelledPayment!.status).toBe("cancelled");
+
+        const [paymentAuditEvent] = await db
+          .select()
+          .from(auditEvents)
+          .where(
+            and(
+              eq(auditEvents.entityType, "payment"),
+              eq(auditEvents.entityId, payment!.id)
+            )
+          );
+        expect(paymentAuditEvent!.action).toBe("payment.cancelled");
+        expect(paymentAuditEvent!.before).toEqual({ status: "approved" });
+        expect(paymentAuditEvent!.after).toEqual({ status: "cancelled" });
+      });
+
+      it("cancels the reservation's approved payment when transitioning to no_show", async () => {
+        const noShowPaymentRoom = "00000000-0000-4000-8000-000000000307";
+        await insertRoom(noShowPaymentRoom);
+        const noShowGuest = await insertGuest({
+          email: "approved-no-show@example.test",
+        });
+        const reservation = await insertReservation({
+          guestId: noShowGuest.id,
+        });
+        await db.insert(reservationItems).values({
+          chargesClp: 0,
+          nightlyPriceClp: 60_000,
+          nights: 2,
+          reservationId: reservation.id,
+          roomId: noShowPaymentRoom,
+          subtotalClp: 100_000,
+        });
+        const [payment] = await db
+          .insert(payments)
+          .values({
+            amountClp: 100_000,
+            externalReference: `approved-no-show-${reservation.id}`,
+            mode: "pay_now",
+            provider: "fintoc",
+            providerPaymentId: `pi_no_show_${reservation.id}`,
+            reservationId: reservation.id,
+            status: "approved",
+          })
+          .returning();
+
+        await transitionReservationState({
+          actorUserId: adminActorId,
+          reservationId: reservation.id,
+          reservationRepository,
+          roomLockGateway,
+          to: "no_show",
         });
 
         const [cancelledPayment] = await db

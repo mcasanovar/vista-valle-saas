@@ -38,11 +38,12 @@ export type TransitionAdminReservationResult =
  * layer (`assertConfirmedTransition`) only requires the reservation to
  * still be `confirmed`, regardless of whether its check-in date has already
  * passed (see design.md decision 9). No additional date check is added
- * here. Cancelling also cancels every payment tied to the reservation,
- * whatever its prior status — see `transitionReservationState`'s
- * cancellation branch and `payment-processing/spec.md` "Cancelaciones
- * cancelan el pago asociado" (cancel-reservation-cancels-payments
- * proposal.md; this reverses the earlier "Cancelaciones sin reembolso").
+ * here. Cancelling, or marking as `no_show`, also cancels every payment
+ * tied to the reservation, whatever its prior status — see
+ * `transitionReservationState`'s cancellation/no_show branch and
+ * `payment-processing/spec.md` "Cancelaciones cancelan el pago asociado"
+ * (cancel-reservation-cancels-payments proposal.md; this reverses the
+ * earlier "Cancelaciones sin reembolso").
  *
  * Lives outside any `"use server"` module (harden-admin-authentication,
  * task 2.1): a Server Action module's every export is an independently

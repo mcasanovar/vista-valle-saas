@@ -99,7 +99,8 @@ export default async function ReservationDetail({
   if (!reservation) notFound();
 
   const hasUnresolvedPayment =
-    reservation.status === "cancelled" &&
+    (reservation.status === "cancelled" ||
+      reservation.status === "no_show") &&
     reservation.payments.some(
       (payment) =>
         payment.status === "approved" &&
@@ -157,8 +158,10 @@ export default async function ReservationDetail({
           role="alert"
           className="rounded-lg border border-destructive bg-[var(--admin-reservation-cancelled-background)] p-3 text-sm text-destructive"
         >
-          Esta reserva está cancelada pero tiene un pago aprobado sin
-          reembolsar. Requiere resolución financiera manual.
+          Esta reserva está{" "}
+          {reservation.status === "no_show" ? "marcada como no presentada" : "cancelada"}{" "}
+          pero tiene un pago aprobado sin reembolsar. Requiere resolución
+          financiera manual.
         </p>
       ) : null}
 

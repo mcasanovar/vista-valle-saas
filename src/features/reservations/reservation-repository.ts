@@ -29,7 +29,7 @@ export type PayAtPropertyPayment = Readonly<{
   /** `"pay_at_property"` for a guest-collected payment; the connection's platform (e.g. `"airbnb"`) for a channel-sync reservation whose payment was already approved by that platform (see `channel-calendar-sync` design.md decision 2). */
   provider: string;
   reservationId: string;
-  /** `"cancelled"` only arises for a pending balance a date edit reconciled away (design.md decision 3); it is never re-approved. */
+  /** `"cancelled"` arises for a pending balance a date edit reconciled away (design.md decision 3), or when the reservation it belongs to transitions to `cancelled`/`no_show`; it is never re-approved. */
   status: "pending" | "approved" | "cancelled";
 }>;
 export type PendingPayAtPropertyPayment = PayAtPropertyPayment &
@@ -49,7 +49,7 @@ export type ApprovedPayNowPayment = Readonly<{
   provider: string;
   providerPaymentId: string;
   reservationId: string;
-  /** `"cancelled"` only arises when the reservation it belongs to is cancelled - see `transitionReservationState`'s cancellation branch; it is never re-approved. */
+  /** `"cancelled"` only arises when the reservation it belongs to transitions to `cancelled` or `no_show` - see `transitionReservationState`'s cancellation branch; it is never re-approved. */
   status: "approved" | "cancelled";
 }>;
 
@@ -687,9 +687,9 @@ export function createMockReservationRepository(
       for (const item of updated.items)
         context.removeOccupancy("reservation", updated.id, item.roomId);
 
-      // Mirrors the Drizzle adapter's cancellation branch (no audit trail
-      // here - this in-memory double keeps none, see line 656 below).
-      if (transition.to === "cancelled") {
+      // Mirrors the Drizzle adapter's cancellation/no_show branch (no audit
+      // trail here - this in-memory double keeps none, see line 656 below).
+      if (transition.to === "cancelled" || transition.to === "no_show") {
         const payAtPropertyPayments =
           storage.paymentsByReservationId.get(updated.id) ?? [];
         storage.paymentsByReservationId.set(
