@@ -326,4 +326,98 @@ describe("createPayAtPropertyReservation", () => {
       )
     ).toBe(0);
   });
+
+  it("cancels the reservation's pending pay-at-property payment on no_show", async () => {
+    const { guestRepository, reservationRepository, roomLockGateway } =
+      setUp();
+    const result = await createPayAtPropertyReservation({
+      guestCandidate: GUEST,
+      guestRepository,
+      interval: createLodgingInterval("2024-11-01", "2024-11-04"),
+      reservationRepository,
+      room: ROOM,
+      roomLockGateway,
+    });
+    expect(result.payment.status).toBe("pending");
+
+    await transitionReservationState({
+      actorUserId: "admin-1",
+      reservationId: result.reservation.id,
+      reservationRepository,
+      roomLockGateway,
+      to: "no_show",
+    });
+
+    await expect(
+      reservationRepository.getPendingPayAtPropertyPaymentByReservationId!(
+        result.reservation.id
+      )
+    ).resolves.toBeNull();
+    expect(
+      await reservationRepository.getApprovedPaymentsTotalClp!(
+        result.reservation.id
+      )
+    ).toBe(0);
+  });
+
+  it("cancels the reservation's approved pay-now payment on no_show", async () => {
+    const { guestRepository, reservationRepository, roomLockGateway } =
+      setUp();
+    const holdRepository = createMockHoldRepository();
+    const interval = createLodgingInterval("2024-12-01", "2024-12-03");
+    const hold = await roomLockGateway.runExclusive(
+      ROOM.id,
+      interval,
+      (context) =>
+        holdRepository.createHold(context, {
+          checkIn: interval.checkIn,
+          checkOut: interval.checkOut,
+          expiresAt: new Date(Date.now() + 60_000),
+          guestId: "guest-pay-now-no-show-test",
+          items: [
+            {
+              chargesClp: 0,
+              guestCount: 1,
+              nightlyPriceClp: ROOM.nightlyPriceClp,
+              nights: 2,
+              roomId: ROOM.id,
+              totalClp: 120_000,
+            },
+          ],
+          totalClp: 120_000,
+        })
+    );
+
+    const confirmed = await confirmPayNowReservationFromHold({
+      guestRepository,
+      hold,
+      holdRepository,
+      paymentExternalReference: "ext-ref-pay-now-no-show",
+      paymentId: "payment-pay-now-no-show",
+      paymentProvider: "fintoc",
+      providerPaymentId: "provider-payment-pay-now-no-show",
+      reservationRepository,
+      roomLockGateway,
+    });
+    expect(confirmed.payment.status).toBe("approved");
+    expect(
+      await reservationRepository.getApprovedPaymentsTotalClp!(
+        confirmed.reservation.id
+      )
+    ).toBe(120_000);
+
+    await transitionReservationState({
+      actorUserId: "admin-1",
+      reservationId: confirmed.reservation.id,
+      reservationRepository,
+      roomLockGateway,
+      to: "no_show",
+    });
+
+    expect(
+      await reservationRepository.getApprovedPaymentsTotalClp!(
+        confirmed.reservation.id
+      )
+    ).toBe(0);
+  });
 });

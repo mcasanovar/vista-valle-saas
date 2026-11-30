@@ -31,11 +31,13 @@ export type ChangeReservationStatusToolResult = Readonly<{
 
 /**
  * `cambiar_estado` (task 6.6): proposes cancelling, completing, or marking
- * a reservation as a no-show. For a cancellation specifically, the current
+ * a reservation as a no-show. For a cancellation or a no-show specifically
+ * (both auto-cancel every payment tied to the reservation - see
+ * `transitionReservationState`'s cancellation/no_show branch), the current
  * payment status and amount are looked up and surfaced as informational
- * data on the proposal (task 6.7) — the payment status is never part of
- * what gets executed; `executeAssistantOperation` reads only
- * `reservationId` and `to` from this payload.
+ * data on the proposal (task 6.7) — this never changes what gets executed;
+ * `executeAssistantOperation` reads only `reservationId` and `to` from this
+ * payload.
  */
 export function createChangeReservationStatusTool(
   reader: ViewReservationReader = createProductionViewReservationReader()
@@ -45,11 +47,11 @@ export function createChangeReservationStatusTool(
 > {
   return Object.freeze({
     description:
-      "Propone cambiar el estado de una reserva a cancelada, completada o no presentación. Cancelar nunca modifica el estado de pago ni inicia un reembolso.",
+      "Propone cambiar el estado de una reserva a cancelada, completada o no presentación. Cancelar o marcar como no presentación cancela automáticamente los pagos asociados, sin iniciar un reembolso.",
     lane: "write",
     async handler(input, context): Promise<ChangeReservationStatusToolResult> {
       let paymentInfo: readonly ReservationPaymentInfo[] | undefined;
-      if (input.to === "cancelled") {
+      if (input.to === "cancelled" || input.to === "no_show") {
         try {
           const detail = await reader.get(input.reservationId);
           if (detail) {

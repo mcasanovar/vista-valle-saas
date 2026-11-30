@@ -58,10 +58,32 @@ export type CreateMultiRoomPayAtPropertyReservationParams<TContext> = Omit<
   }>;
 
 export type ConfirmedPayAtPropertyReservation = Readonly<{
+  /**
+   * Outbox rows enqueued for this reservation's confirmation emails, so the
+   * caller can attempt their delivery once the transaction has committed.
+   * Empty when no notification writer was provided.
+   */
+  notificationOutboxIds: readonly string[];
   /** `PendingPayAtPropertyPayment` unless `params.paymentStatus` is `"approved"` (channel-sync only). */
   payment: PayAtPropertyPayment;
   reservation: ReservationRecord;
 }>;
+
+/**
+ * Whether a confirmed reservation of this origin notifies anyone at all.
+ *
+ * Only a booking the guest made on the website does: every other origin
+ * reaches the system because an administrator typed it in after agreeing
+ * it by phone, WhatsApp, Airbnb or Booking, so a confirmation would
+ * duplicate what the guest already knows - or surprise someone who never
+ * gave Vista Valle their address - and the administrative alert would
+ * notify the very person who just created the reservation.
+ */
+export function reservationOriginNotifiesOnConfirmation(
+  origin: ReservationOrigin
+) {
+  return origin === "website";
+}
 
 /** Cryptographically random, externally visible reservation identifier. */
 export function generateReservationPublicId() {
@@ -178,15 +200,20 @@ export async function createMultiRoomPayAtPropertyReservation<TContext>(
             externalRef,
           }
         );
-      if (!notificationOutboxWriter) return created;
+      if (
+        !notificationOutboxWriter ||
+        !reservationOriginNotifiesOnConfirmation(created.reservation.origin)
+      )
+        return { ...created, notificationOutboxIds: [] };
 
       try {
-        await notificationOutboxWriter.writeReservationConfirmed(context, {
-          guest: persistedGuest,
-          payment: created.payment,
-          reservation: created.reservation,
-        });
-        return created;
+        const { outboxIds } =
+          await notificationOutboxWriter.writeReservationConfirmed(context, {
+            guest: persistedGuest,
+            payment: created.payment,
+            reservation: created.reservation,
+          });
+        return { ...created, notificationOutboxIds: outboxIds };
       } catch (error) {
         await reservationRepository.rollbackConfirmedPayAtPropertyReservation?.(
           context,

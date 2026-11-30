@@ -474,11 +474,12 @@ export function createDrizzleReservationRepository(
         entityType: "reservation",
       });
 
-      // Cancelling a reservation cancels every payment tied to it, whatever
-      // its prior status - see payment-processing/spec.md "Cancelaciones
-      // cancelan el pago asociado". The prior status is kept in each
-      // payment's own audit event, not in the reservation's.
-      if (transition.to === "cancelled") {
+      // Cancelling a reservation, or marking it as no_show, cancels every
+      // payment tied to it, whatever its prior status - see
+      // payment-processing/spec.md "Cancelaciones cancelan el pago
+      // asociado". The prior status is kept in each payment's own audit
+      // event, not in the reservation's.
+      if (transition.to === "cancelled" || transition.to === "no_show") {
         const paymentsToCancel = await tx
           .select()
           .from(payments)
