@@ -23,6 +23,7 @@ import {
 } from "./telegram-adapter";
 import {
   type NewReservationTelegramData,
+  renderCompanyQuotationTelegramMessage,
   renderNewReservationTelegramMessage,
 } from "./telegram-message-renderer";
 import { getServerEnvironment } from "@/config/server";
@@ -186,22 +187,50 @@ async function renderEmail(
  * Telegram intents carry the chat id as their recipient. The message is
  * rendered from trusted persistence, never from the intent's payload.
  */
+async function renderTelegramText(
+  intent: NotificationOutboxIntent,
+  source: NotificationTemplateDataSource
+): Promise<string> {
+  if (intent.type === "company_quotation_admin_telegram") {
+    if (!intent.quotationId || !source.getCompanyQuotationEmailData) {
+      throw new TelegramDeliveryError("permanent", "delivery_permanent");
+    }
+    const data = await source.getCompanyQuotationEmailData(intent.quotationId);
+    if (!data) {
+      throw new TelegramDeliveryError("permanent", "delivery_permanent");
+    }
+    return renderCompanyQuotationTelegramMessage(data);
+  }
+
+  if (!intent.reservationId || !source.getReservationTelegramData) {
+    throw new TelegramDeliveryError("permanent", "delivery_permanent");
+  }
+  const data = await source.getReservationTelegramData(intent.reservationId);
+  if (!data) throw new TelegramDeliveryError("permanent", "delivery_permanent");
+  return renderNewReservationTelegramMessage(data);
+}
+
 async function deliverTelegram(
   intent: NotificationOutboxIntent,
   source: NotificationTemplateDataSource,
   adapter: TelegramNotificationAdapter | null
 ) {
-  if (!adapter || !intent.reservationId || !source.getReservationTelegramData) {
+  if (!adapter) {
     throw new TelegramDeliveryError("permanent", "delivery_permanent");
   }
-  const data = await source.getReservationTelegramData(intent.reservationId);
-  if (!data) throw new TelegramDeliveryError("permanent", "delivery_permanent");
   await adapter.deliver({
     chatId: intent.recipient,
     idempotencyKey: intent.id,
-    text: renderNewReservationTelegramMessage(data),
+    text: await renderTelegramText(intent, source),
   });
 }
+
+/** Intent types that travel through Telegram instead of email. */
+const telegramIntentTypes: ReadonlySet<NotificationOutboxIntent["type"]> =
+  new Set([
+    "company_quotation_admin_telegram",
+    "reservation_confirmed_admin_telegram",
+  ]);
 
 /**
  * Processes persisted intents only; it has no scheduler or UI responsibility.
@@ -222,7 +251,7 @@ export function createNotificationDeliveryWorker(
     if (!started) return;
 
     try {
-      if (started.type === "reservation_confirmed_admin_telegram") {
+      if (telegramIntentTypes.has(started.type)) {
         await deliverTelegram(started, source, telegramAdapter);
       } else {
         const rendered = await renderEmail(started, source);
