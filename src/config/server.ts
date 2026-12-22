@@ -16,6 +16,13 @@ const nonNegativeInteger = z
   .transform(Number)
   .pipe(z.number().int().min(0));
 
+/** An unset or blank optional value reads as absent, never as an empty string. */
+const optionalTrimmedString = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => (value ? value : undefined));
+
 const allowedAdministratorEmails = z
   .string()
   .trim()
@@ -133,6 +140,15 @@ const serverEnvironmentSchema = z.object({
   RESEND_FROM_EMAIL: z.email(),
   /** Display name shown alongside RESEND_FROM_EMAIL in the sender identity, e.g. "Name <email>". Configurable so a testing domain can use its own name instead of the production brand. */
   RESEND_FROM_NAME: z.string().trim().min(1).default("Vista Valle SpA"),
+  /**
+   * Optional Telegram alert channel for new website reservations. Both
+   * values are required together; with either one missing the alert is
+   * simply not enqueued and email delivery is unaffected. Neither is
+   * format-validated here: a wrong value must only fail the alert's own
+   * delivery, never stop the application from starting.
+   */
+  TELEGRAM_BOT_TOKEN: optionalTrimmedString,
+  TELEGRAM_CHAT_ID: optionalTrimmedString,
   SITE_URL: z
     .url()
     .refine(
@@ -269,6 +285,8 @@ export function getServerEnvironment(
     RESEND_FROM_EMAIL: environment.RESEND_FROM_EMAIL,
     RESEND_FROM_NAME: environment.RESEND_FROM_NAME,
     SITE_URL: environment.SITE_URL,
+    TELEGRAM_BOT_TOKEN: environment.TELEGRAM_BOT_TOKEN,
+    TELEGRAM_CHAT_ID: environment.TELEGRAM_CHAT_ID,
     TIMEZONE: environment.TIMEZONE,
     VISTA_VALLE_CONFIG_CONTEXT: environment.VISTA_VALLE_CONFIG_CONTEXT,
   });

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getServerEnvironment } from "@/config/server";
+import { getTelegramNotificationSettings } from "./telegram-adapter";
 import type { GuestRecord } from "@/features/reservations";
 import type { CompanyQuotationRecord } from "@/features/company-quotations";
 import type {
@@ -38,6 +39,7 @@ export type NotificationOutboxIntent = Readonly<{
   type:
     | "payment_collected_admin"
     | "reservation_confirmed_admin"
+    | "reservation_confirmed_admin_telegram"
     | "reservation_confirmed_guest"
     | "reservation_dates_changed_admin"
     | "company_quotation_customer"
@@ -90,7 +92,8 @@ export type NotificationOutboxWriter<TContext> = Readonly<{
   ) => Promise<void>;
   /**
    * Returns the outbox row of every intent it addressed - the guest's, the
-   * invoice contact's when there is one, and the administrative copy - so
+   * invoice contact's when there is one, the administrative copy, and the
+   * administrative Telegram alert when Telegram is configured - so
    * the caller can attempt delivery for exactly those rows right after the
    * reservation commits instead of waiting for the next outbox sweep.
    */
@@ -202,6 +205,7 @@ export function createMockNotificationOutbox<TContext = unknown>(
   return Object.freeze({
     writeReservationConfirmed: async (_context, input) => {
       const adminRecipient = getServerEnvironment().ADMIN_NOTIFICATION_EMAIL;
+      const telegramChatId = getTelegramNotificationSettings()?.chatId;
       const recipients = new Set([input.guest.email.trim().toLowerCase()]);
       if (input.reservation.invoiceRequest?.email)
         recipients.add(
@@ -224,6 +228,18 @@ export function createMockNotificationOutbox<TContext = unknown>(
             type: "reservation_confirmed_admin",
           }),
         },
+        ...(telegramChatId
+          ? [
+              {
+                key: `reservation:${input.reservation.id}:admin:telegram`,
+                intent: createIntent({
+                  recipient: telegramChatId,
+                  reservationId: input.reservation.id,
+                  type: "reservation_confirmed_admin_telegram",
+                }),
+              },
+            ]
+          : []),
       ]);
       return { outboxIds };
     },

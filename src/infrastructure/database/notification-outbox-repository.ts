@@ -1,10 +1,11 @@
 import "server-only";
 
-import type {
-  NotificationDeliveryOutbox,
-  NotificationOutboxIntent,
-  NotificationOutboxWriter,
-  ReservationStaySnapshot,
+import {
+  getTelegramNotificationSettings,
+  type NotificationDeliveryOutbox,
+  type NotificationOutboxIntent,
+  type NotificationOutboxWriter,
+  type ReservationStaySnapshot,
 } from "@/features/notifications";
 import { getServerEnvironment } from "@/config/server";
 import { notificationOutbox } from "@/persistence/schema";
@@ -58,7 +59,9 @@ async function writeIntents(
 
 /** Persistent outbox adapter. It must only be used inside a DB transaction. */
 export function createDrizzleNotificationOutboxWriter(
-  adminRecipient = getServerEnvironment().ADMIN_NOTIFICATION_EMAIL
+  adminRecipient = getServerEnvironment().ADMIN_NOTIFICATION_EMAIL,
+  /** Absent when Telegram is not configured: no Telegram intent is written. */
+  telegramChatId = getTelegramNotificationSettings()?.chatId
 ): NotificationOutboxWriter<ProductionDatabaseTransaction> {
   return Object.freeze({
     writeReservationConfirmed: async (tx, input) => {
@@ -84,6 +87,19 @@ export function createDrizzleNotificationOutboxWriter(
           reservationId,
           type: "reservation_confirmed_admin",
         },
+        // Same transaction and idempotency rules as the email intents, so a
+        // Telegram alert exists exactly when the reservation does.
+        ...(telegramChatId
+          ? [
+              {
+                idempotencyKey: `reservation:${reservationId}:admin:telegram`,
+                payload: { reservationId },
+                recipient: telegramChatId,
+                reservationId,
+                type: "reservation_confirmed_admin_telegram",
+              },
+            ]
+          : []),
       ]);
       return { outboxIds };
     },
