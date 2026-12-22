@@ -15,7 +15,7 @@ function escapeHtml(value: string | number) {
     .replace(/'/g, "&#39;");
 }
 
-function formatClp(amount: number) {
+export function formatClp(amount: number) {
   return `CLP ${new Intl.NumberFormat("es-CL", {
     maximumFractionDigits: 0,
   }).format(amount)}`;
@@ -41,7 +41,7 @@ const monthNames = [
  * `YYYY-MM-DD` string by hand instead of going through `Date`, which would
  * reinterpret it in the server's time zone and can shift it by a day.
  */
-function formatLongDate(value: string) {
+export function formatLongDate(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return value;
   const [, year, month, day] = match;
@@ -50,7 +50,7 @@ function formatLongDate(value: string) {
   return `${Number(day)} de ${monthName} de ${year}`;
 }
 
-function guestCountLabel(guestCount: number) {
+export function guestCountLabel(guestCount: number) {
   return `${guestCount} ${guestCount === 1 ? "persona" : "personas"}`;
 }
 

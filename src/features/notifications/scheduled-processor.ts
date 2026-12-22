@@ -5,6 +5,7 @@ import { getServerEnvironment } from "@/config/server";
 import { createNotificationDeliveryWorker } from "./delivery-worker";
 import { getMockNotificationOutboxRepository } from "./outbox";
 import { createMockResendEmailAdapter } from "./resend-adapter";
+import { createMockTelegramNotificationAdapter } from "./telegram-adapter";
 import { getMockNotificationTemplateDataSource } from "./template-data-source";
 
 export type ScheduledOutboxProcessorResult = Readonly<{
@@ -96,7 +97,10 @@ export function getScheduledOutboxProcessor() {
   const worker = createNotificationDeliveryWorker(
     outbox,
     createMockResendEmailAdapter(),
-    source
+    source,
+    undefined,
+    undefined,
+    createMockTelegramNotificationAdapter()
   );
   return createScheduledOutboxProcessor({
     listReady: outbox.listReady,

@@ -5,6 +5,7 @@ import {
   createScheduledOutboxProcessor,
   getResendEmailAdapter,
   getScheduledOutboxProcessor,
+  getTelegramNotificationAdapter,
 } from "@/features/notifications";
 import { createProductionDatabase } from "./client";
 import { createDrizzleNotificationDeliveryOutbox } from "./notification-outbox-repository";
@@ -25,12 +26,16 @@ export function getServerScheduledOutboxProcessor() {
     "payment_collected_admin",
     "reservation_confirmed_guest",
     "reservation_confirmed_admin",
+    "reservation_confirmed_admin_telegram",
     "reservation_dates_changed_admin",
   ]);
   const worker = createNotificationDeliveryWorker(
     outbox,
     adapter,
-    createProductionNotificationTemplateDataSource(db)
+    createProductionNotificationTemplateDataSource(db),
+    undefined,
+    undefined,
+    getTelegramNotificationAdapter()
   );
   return createScheduledOutboxProcessor({
     listReady: outbox.listReady,

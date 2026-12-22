@@ -70,6 +70,35 @@ export function createProductionNotificationTemplateDataSource(
         totalClp: reservation.totalClp,
       });
     },
+    getReservationTelegramData: async (reservationId) => {
+      const reservation = await reservations.getReservationById(reservationId);
+      if (!reservation) return null;
+      // As with the email, an unreadable guest row drops the name and the
+      // address but still lets the alert go out.
+      const guest = await guests.getGuestById(reservation.guestId);
+      const names = await roomNamesByIds(
+        reservation.items.map((item) => item.roomId)
+      );
+      return Object.freeze({
+        checkIn: reservation.checkIn,
+        checkOut: reservation.checkOut,
+        createdAt: reservation.createdAt,
+        guestEmail: guest?.email,
+        guestName: guest ? guestFullName(guest) : undefined,
+        items: reservation.items.map((item) => ({
+          chargesClp: item.chargesClp,
+          guestCount: item.guestCount,
+          nightlyPriceClp: item.nightlyPriceClp,
+          nights: item.nights,
+          roomName: names.get(item.roomId) ?? "Habitación",
+          subtotalClp: item.subtotalClp,
+        })),
+        nights: nights(reservation.checkIn, reservation.checkOut),
+        origin: reservation.origin,
+        publicId: reservation.publicId,
+        totalClp: reservation.totalClp,
+      });
+    },
     getCompanyQuotationEmailData: (quotationId) =>
       quotations.getById(quotationId),
     getRoomNamesByIds: roomNamesByIds,

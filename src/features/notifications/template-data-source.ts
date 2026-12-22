@@ -12,7 +12,7 @@ import { getCompanyQuotationRepository } from "@/features/company-quotations";
 
 import type { NotificationTemplateDataSource } from "./delivery-worker";
 
-/** Mock-only template data composition; of the guest it exposes only the name the email greets or reports. */
+/** Mock-only template data composition; of the guest it exposes only the name the email greets or reports, and the email the Telegram alert reports. */
 export function getMockNotificationTemplateDataSource(): NotificationTemplateDataSource | null {
   if (getServerEnvironment().VISTA_VALLE_CONFIG_CONTEXT !== "mock") return null;
 
@@ -44,6 +44,34 @@ export function getMockNotificationTemplateDataSource(): NotificationTemplateDat
         publicId: reservation.publicId,
         roomName: items[0]?.roomName ?? "Habitación",
         items,
+        totalClp: reservation.totalClp,
+      });
+    },
+    getReservationTelegramData: async (reservationId) => {
+      const reservation =
+        await mockReservationRepository.getReservationById(reservationId);
+      if (!reservation) return null;
+      const guest = await mockGuestRepository.getGuestById(reservation.guestId);
+      const activeRooms = (await getRoomReadSource()).listActive();
+      return Object.freeze({
+        checkIn: reservation.checkIn,
+        checkOut: reservation.checkOut,
+        createdAt: reservation.createdAt,
+        guestEmail: guest?.email,
+        guestName: guest ? guestFullName(guest) : undefined,
+        items: reservation.items.map((item) => ({
+          chargesClp: item.chargesClp,
+          guestCount: item.guestCount,
+          nightlyPriceClp: item.nightlyPriceClp,
+          nights: item.nights,
+          roomName:
+            activeRooms.find((room) => room.id === item.roomId)?.name ??
+            "Habitación",
+          subtotalClp: item.subtotalClp,
+        })),
+        nights: nights(reservation.checkIn, reservation.checkOut),
+        origin: reservation.origin,
+        publicId: reservation.publicId,
         totalClp: reservation.totalClp,
       });
     },
