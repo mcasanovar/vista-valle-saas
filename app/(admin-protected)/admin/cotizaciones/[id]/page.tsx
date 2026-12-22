@@ -25,6 +25,7 @@ const timestampFormatter = new Intl.DateTimeFormat("es-CL", {
 
 const notificationTypeLabels: Record<string, string> = {
   company_quotation_admin: "Aviso a administración",
+  company_quotation_admin_telegram: "Aviso por Telegram",
   company_quotation_customer: "Cotización al cliente",
 };
 

@@ -8,6 +8,7 @@ import {
   formatLongDate,
   guestCountLabel,
 } from "./email-template-renderer";
+import type { CompanyQuotationEmailData } from "./email-templates";
 
 /**
  * What the administrative Telegram alert reports about a new reservation.
@@ -93,5 +94,53 @@ export function renderNewReservationTelegramMessage(
     ...(data.origin === "website"
       ? ["Pendiente: bloquear las fechas en Airbnb y Booking."]
       : []),
+  ].join("\n");
+}
+
+/**
+ * "2 x Cabaña Alerce: CLP 60.000 x 2 noches = CLP 240.000". The quantity
+ * leads because a quotation can ask for several units of the same room.
+ */
+function quotationLine(line: CompanyQuotationEmailData["lines"][number]) {
+  return `- ${line.quantity} x ${line.name}: ${formatClp(
+    line.nightlyPriceClp
+  )} x ${nightsLabel(line.nights)} = ${formatClp(line.subtotalClp)}`;
+}
+
+/**
+ * Administrative Telegram alert for a company quotation request, read from
+ * the persisted quotation like its email. Same plain-text rule as the
+ * reservation alert. It reports the contact's name and email, as the
+ * reservation alert does; the phone and the free-text message stay in the
+ * administrative email.
+ */
+export function renderCompanyQuotationTelegramMessage(
+  data: CompanyQuotationEmailData
+) {
+  const breakfast = data.breakfastRequested
+    ? [
+        `- Desayuno: ${data.breakfastQuantity ?? 0} x ${formatClp(
+          data.breakfastUnitPriceClp ?? 0
+        )} x ${nightsLabel(data.nights)} = ${formatClp(
+          data.breakfastSubtotalClp
+        )}`,
+      ]
+    : [];
+
+  return [
+    "Nueva cotización empresarial",
+    `Cotizada el: ${createdAtFormat.format(data.createdAt)}`,
+    `Empresa: ${data.company}`,
+    `Contacto: ${data.contact}`,
+    `Correo: ${data.email}`,
+    `Entrada: ${formatLongDate(data.checkIn)}`,
+    `Salida: ${formatLongDate(data.checkOut)} (${nightsLabel(data.nights)})`,
+    `Personas: ${data.guestCount}`,
+    `Estacionamiento: ${data.requireParking ? "Sí" : "No"}`,
+    "Habitaciones:",
+    ...data.lines.map(quotationLine),
+    ...breakfast,
+    `Total estimado: ${formatClp(data.totalClp)}`,
+    "Es una cotización, no una reserva confirmada.",
   ].join("\n");
 }

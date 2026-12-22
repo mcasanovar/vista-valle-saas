@@ -149,6 +149,17 @@ export function createDrizzleNotificationOutboxWriter(
           recipient: adminRecipient,
           type: "company_quotation_admin",
         },
+        ...(telegramChatId
+          ? [
+              {
+                idempotencyKey: `company-quotation:${quotation.id}:admin:telegram`,
+                payload: { quotationId: quotation.id },
+                quotationId: quotation.id,
+                recipient: telegramChatId,
+                type: "company_quotation_admin_telegram",
+              },
+            ]
+          : []),
       ]);
       return { outboxIds };
     },
