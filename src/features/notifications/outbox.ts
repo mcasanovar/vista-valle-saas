@@ -43,7 +43,8 @@ export type NotificationOutboxIntent = Readonly<{
     | "reservation_confirmed_guest"
     | "reservation_dates_changed_admin"
     | "company_quotation_customer"
-    | "company_quotation_admin";
+    | "company_quotation_admin"
+    | "company_quotation_admin_telegram";
 }>;
 
 export type NotificationDeliveryRecord = Readonly<{
@@ -258,6 +259,7 @@ export function createMockNotificationOutbox<TContext = unknown>(
     },
     writeCompanyQuotationRequested: async (_context, input) => {
       const quotation = input.quotation;
+      const telegramChatId = getTelegramNotificationSettings()?.chatId;
       const outboxIds = addBatch([
         {
           key: `company-quotation:${quotation.id}:customer`,
@@ -275,6 +277,18 @@ export function createMockNotificationOutbox<TContext = unknown>(
             type: "company_quotation_admin",
           }),
         },
+        ...(telegramChatId
+          ? [
+              {
+                key: `company-quotation:${quotation.id}:admin:telegram`,
+                intent: createIntent({
+                  quotationId: quotation.id,
+                  recipient: telegramChatId,
+                  type: "company_quotation_admin_telegram",
+                }),
+              },
+            ]
+          : []),
       ]);
       return { outboxIds };
     },
