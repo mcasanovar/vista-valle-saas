@@ -1,0 +1,97 @@
+import "server-only";
+
+import { LODGING_TIME_ZONE } from "@/features/availability";
+import type { ReservationOrigin } from "@/features/reservations";
+
+import {
+  formatClp,
+  formatLongDate,
+  guestCountLabel,
+} from "./email-template-renderer";
+
+/**
+ * What the administrative Telegram alert reports about a new reservation.
+ * It is read from trusted persistence by reservation id, like the email
+ * data, and frozen pricing comes from the reservation's own lines: one
+ * nightly value per room, never a per-date rate the reservation does not
+ * store.
+ */
+export type NewReservationTelegramData = Readonly<{
+  checkIn: string;
+  checkOut: string;
+  /** When the reservation was created; reported in the lodging's time zone. */
+  createdAt: Date;
+  /**
+   * Optional for the same reason as `guestName` in the email data: a guest
+   * row that can no longer be read must not stop the alert.
+   */
+  guestEmail?: string;
+  guestName?: string;
+  items: readonly Readonly<{
+    chargesClp: number;
+    guestCount: number;
+    nightlyPriceClp: number;
+    nights: number;
+    roomName: string;
+    subtotalClp: number;
+  }>[];
+  nights: number;
+  origin: ReservationOrigin;
+  publicId: string;
+  totalClp: number;
+}>;
+
+const createdAtFormat = new Intl.DateTimeFormat("es-CL", {
+  day: "numeric",
+  hour: "2-digit",
+  hourCycle: "h23",
+  minute: "2-digit",
+  month: "long",
+  timeZone: LODGING_TIME_ZONE,
+  year: "numeric",
+});
+
+function nightsLabel(nights: number) {
+  return `${nights} ${nights === 1 ? "noche" : "noches"}`;
+}
+
+/**
+ * "Cabaña Alerce, 2 personas: CLP 60.000 x 2 noches = CLP 120.000". A
+ * line with an extra charge names it, so the arithmetic on the line always
+ * adds up to the subtotal it shows.
+ */
+function roomLine(item: NewReservationTelegramData["items"][number]) {
+  const charges =
+    item.chargesClp > 0 ? ` + cargos ${formatClp(item.chargesClp)}` : "";
+  return `- ${item.roomName}, ${guestCountLabel(item.guestCount)}: ${formatClp(
+    item.nightlyPriceClp
+  )} x ${nightsLabel(item.nights)}${charges} = ${formatClp(item.subtotalClp)}`;
+}
+
+/**
+ * Plain text on purpose: the message is sent without a parse mode, so a
+ * guest name with `*`, `_` or `<` can never break the formatting or be read
+ * as markup. The guest's email is included because the administrator asked
+ * for it; phone, invoice and payment data stay out.
+ */
+export function renderNewReservationTelegramMessage(
+  data: NewReservationTelegramData
+) {
+  const origin = data.origin === "website" ? "sitio web" : data.origin;
+
+  return [
+    `Nueva reserva confirmada (${origin})`,
+    `Código: ${data.publicId}`,
+    `Reservada el: ${createdAtFormat.format(data.createdAt)}`,
+    `Entrada: ${formatLongDate(data.checkIn)}`,
+    `Salida: ${formatLongDate(data.checkOut)} (${nightsLabel(data.nights)})`,
+    ...(data.guestName ? [`Huésped: ${data.guestName}`] : []),
+    ...(data.guestEmail ? [`Correo: ${data.guestEmail}`] : []),
+    "Habitaciones:",
+    ...data.items.map(roomLine),
+    `Total: ${formatClp(data.totalClp)}`,
+    ...(data.origin === "website"
+      ? ["Pendiente: bloquear las fechas en Airbnb y Booking."]
+      : []),
+  ].join("\n");
+}

@@ -5,3 +5,5 @@ export * from "./resend-adapter";
 export * from "./delivery-worker";
 export * from "./scheduled-processor";
 export * from "./template-data-source";
+export * from "./telegram-adapter";
+export * from "./telegram-message-renderer";
