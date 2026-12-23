@@ -1,6 +1,7 @@
 import type { RoomLockGateway } from "@/features/availability";
 import { createLodgingInterval } from "@/features/availability";
 
+import { amountDueClp } from "./invoice-amounts";
 import {
   recalculateReservationStayPricing,
   type ReservationStayRoomRate,
@@ -186,7 +187,7 @@ export async function editReservationOrigin<TContext>(
     chargesByRoom
   );
   const financialSummary = reconcileNightlyRatePayments(
-    pricing.totalClp,
+    amountDueClp(pricing.totalClp, Boolean(current.invoiceRequest)),
     approvedPaymentsClp,
     pendingPayment !== null,
     current.status

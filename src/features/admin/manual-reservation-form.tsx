@@ -8,6 +8,11 @@ import { nights as calculateNights } from "@/features/availability/client-date-o
 // eslint-disable-next-line architecture/feature-public-api -- the public rooms barrel reaches server-only data access.
 import { resolveDisplayRoomNightlyPrice } from "@/features/rooms/occupancy-pricing";
 // eslint-disable-next-line architecture/feature-public-api -- the public reservations barrel reaches server-only data access.
+import {
+  INVOICE_VAT_PERCENT,
+  invoiceAmountsOf,
+} from "@/features/reservations/invoice-amounts";
+// eslint-disable-next-line architecture/feature-public-api -- the public reservations barrel reaches server-only data access.
 import { serializeRoomSelectionParam } from "@/features/reservations/room-selection-codec";
 // eslint-disable-next-line architecture/feature-public-api -- the public reservations barrel reaches server-only data access.
 import { allowsManualNightlyRate } from "@/features/reservations/reservation-rate-eligibility";
@@ -407,9 +412,21 @@ export function ManualReservationForm({
           ))}
         </ul>
         <p className="mt-2 flex items-center justify-between border-t border-border pt-2 text-base font-bold text-foreground">
-          <span>Total</span>
+          <span>{invoiceRequested ? "Total neto" : "Total"}</span>
           <span>{currency.format(total)}</span>
         </p>
+        {invoiceRequested ? (
+          <>
+            <p className="flex items-center justify-between text-muted-foreground">
+              <span>IVA ({INVOICE_VAT_PERCENT} %)</span>
+              <span>{currency.format(invoiceAmountsOf(total).vatClp)}</span>
+            </p>
+            <p className="flex items-center justify-between text-base font-bold text-foreground">
+              <span>Total con factura</span>
+              <span>{currency.format(invoiceAmountsOf(total).totalClp)}</span>
+            </p>
+          </>
+        ) : null}
       </div>
     );
   };

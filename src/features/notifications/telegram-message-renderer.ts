@@ -39,7 +39,10 @@ export type NewReservationTelegramData = Readonly<{
   nights: number;
   origin: ReservationOrigin;
   publicId: string;
+  /** Net total. */
   totalClp: number;
+  /** Present only when the reservation requires an invoice. */
+  invoiceVatClp?: number;
 }>;
 
 const createdAtFormat = new Intl.DateTimeFormat("es-CL", {
@@ -90,7 +93,13 @@ export function renderNewReservationTelegramMessage(
     ...(data.guestEmail ? [`Correo: ${data.guestEmail}`] : []),
     "Habitaciones:",
     ...data.items.map(roomLine),
-    `Total: ${formatClp(data.totalClp)}`,
+    ...(data.invoiceVatClp === undefined
+      ? [`Total: ${formatClp(data.totalClp)}`]
+      : [
+          `Total neto: ${formatClp(data.totalClp)}`,
+          `IVA 19 %: ${formatClp(data.invoiceVatClp)}`,
+          `Total con factura: ${formatClp(data.totalClp + data.invoiceVatClp)}`,
+        ]),
     ...(data.origin === "website"
       ? ["Pendiente: bloquear las fechas en Airbnb y Booking."]
       : []),

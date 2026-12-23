@@ -3,6 +3,13 @@
 import { useRef, useState } from "react";
 import { Input, Label } from "@/presentation/atoms";
 import { validateGuestForm } from "./guest-form-validation";
+import { INVOICE_VAT_PERCENT, invoiceAmountsOf } from "./invoice-amounts";
+
+const currency = new Intl.NumberFormat("es-CL", {
+  currency: "CLP",
+  maximumFractionDigits: 0,
+  style: "currency",
+});
 
 type Values = Record<string, string>;
 const fields = ["firstName", "lastName", "email", "phone", "comment"] as const;
@@ -20,7 +27,12 @@ const invoiceFields = [
  * always reads current guest data from `window.location.search` without
  * a separate confirmation click for this form.
  */
-export function GuestInformationForm() {
+export function GuestInformationForm({
+  netTotalClp,
+}: Readonly<{
+  /** Net total of the selection; present only when paying on arrival is offered, the flow that bills the invoice. */
+  netTotalClp?: number;
+}> = {}) {
   const formRef = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [invoiceRequested, setInvoiceRequested] = useState(false);
@@ -162,6 +174,16 @@ export function GuestInformationForm() {
         />{" "}
         Solicitar factura
       </label>
+      {invoiceRequested && netTotalClp !== undefined ? (
+        <p className="text-sm text-foreground">
+          Con factura se suma el {INVOICE_VAT_PERCENT} % de IVA. Si pagas al
+          llegar, el total es{" "}
+          <strong>
+            {currency.format(invoiceAmountsOf(netTotalClp).totalClp)}
+          </strong>{" "}
+          (IVA: {currency.format(invoiceAmountsOf(netTotalClp).vatClp)}).
+        </p>
+      ) : null}
       {invoiceRequested ? (
         <fieldset className="grid gap-4 rounded-md border border-border p-4 tablet:grid-cols-2">
           <legend>Datos para factura</legend>

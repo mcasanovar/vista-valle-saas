@@ -1,3 +1,5 @@
+import { reconcileNightlyRatePayments } from "./edit-reservation-nightly-rates";
+import { amountDueClp } from "./invoice-amounts";
 import {
   ReservationNotFoundError,
   type InvoiceRequest,
@@ -107,7 +109,9 @@ export type EditReservationInvoiceParams<TContext> = Readonly<{
  * its origin or status - same reasoning as `editReservationGuestContact`
  * (design.md decision 4 of "allow-full-reservation-editing-and-ota-sync-toggle"):
  * billing details are corrected separately from dates, guest contact, and
- * status, with no room lock or financial recalculation involved.
+ * status, with no room lock. Adding or removing the invoice changes what the
+ * guest owes by the IVA, so only then is the pending balance reconciled;
+ * correcting the billing details of an existing invoice leaves payments alone.
  */
 export async function editReservationInvoice<TContext>(
   params: EditReservationInvoiceParams<TContext>
@@ -126,9 +130,33 @@ export async function editReservationInvoice<TContext>(
     );
   }
 
+  const requested = invoiceRequest !== null;
+  if (requested === Boolean(reservation.invoiceRequest)) {
+    return reservationRepository.updateInvoiceRequest(
+      input.reservationId,
+      invoiceRequest,
+      input.actorUserId
+    );
+  }
+
+  const [approvedPaymentsClp, pendingPayment] = await Promise.all([
+    reservationRepository.getApprovedPaymentsTotalClp?.(reservation.id) ??
+      Promise.resolve(0),
+    reservationRepository.getPendingPayAtPropertyPaymentByReservationId?.(
+      reservation.id
+    ) ?? Promise.resolve(null),
+  ]);
+  const { paymentAction } = reconcileNightlyRatePayments(
+    amountDueClp(reservation.totalClp, requested),
+    approvedPaymentsClp,
+    pendingPayment !== null,
+    reservation.status
+  );
+
   return reservationRepository.updateInvoiceRequest(
     input.reservationId,
     invoiceRequest,
-    input.actorUserId
+    input.actorUserId,
+    { paymentAction, pendingPayAtPropertyPaymentId: pendingPayment?.id }
   );
 }
