@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, eq, inArray } from "drizzle-orm";
 
-import { amountDueClp } from "@/features/reservations/invoice-amounts";
+import { amountDueClp } from "@/features/reservations";
 import type { ReservationOrigin, ReservationStatus } from "@/features/reservations";
 import {
   guests,

@@ -13,7 +13,7 @@ import type {
   ReservationOrigin,
   ReservationStatus,
 } from "@/features/reservations";
-import { invoiceAmountsOf } from "@/features/reservations/invoice-amounts";
+import { invoiceAmountsOf } from "@/features/reservations";
 import {
   allOrigins,
   daysBetweenInclusive,

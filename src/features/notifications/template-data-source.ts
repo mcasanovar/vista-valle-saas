@@ -3,7 +3,7 @@ import "server-only";
 import { getServerEnvironment } from "@/config/server";
 import { nights } from "@/features/availability";
 import { getRoomReadSource } from "@/features/rooms";
-import { invoiceVatOf } from "@/features/reservations/invoice-amounts";
+import { invoiceVatOf } from "@/features/reservations";
 import {
   guestFullName,
   mockGuestRepository,

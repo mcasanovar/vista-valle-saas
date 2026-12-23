@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 
 import type { ReservationOrigin } from "@/features/reservations";
-import { invoiceAmountsOf } from "@/features/reservations/invoice-amounts";
+import { invoiceAmountsOf } from "@/features/reservations";
 import { payments, reservationItems, reservations, rooms } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
 

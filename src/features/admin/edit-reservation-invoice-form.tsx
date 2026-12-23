@@ -2,6 +2,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
+// eslint-disable-next-line architecture/feature-public-api -- the public reservations barrel reaches server-only data access.
 import {
   INVOICE_VAT_PERCENT,
   invoiceAmountsOf,

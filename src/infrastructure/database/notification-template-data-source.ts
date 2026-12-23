@@ -5,7 +5,7 @@ import { inArray } from "drizzle-orm";
 import { getServerEnvironment } from "@/config/server";
 import { nights } from "@/features/availability";
 import type { NotificationTemplateDataSource } from "@/features/notifications";
-import { invoiceVatOf } from "@/features/reservations/invoice-amounts";
+import { invoiceVatOf } from "@/features/reservations";
 import { guestFullName } from "@/features/reservations";
 import { rooms } from "@/persistence/schema";
 import { createDrizzleCompanyQuotationRepository } from "./company-quotation-repository";

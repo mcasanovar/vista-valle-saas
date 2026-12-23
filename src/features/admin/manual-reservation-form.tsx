@@ -6,11 +6,12 @@ import { useEffect, useRef, useState } from "react";
 // eslint-disable-next-line architecture/feature-public-api -- the public availability barrel reaches server-only data access.
 import { nights as calculateNights } from "@/features/availability/client-date-only";
 // eslint-disable-next-line architecture/feature-public-api -- the public rooms barrel reaches server-only data access.
+import { resolveDisplayRoomNightlyPrice } from "@/features/rooms/occupancy-pricing";
+// eslint-disable-next-line architecture/feature-public-api -- the public reservations barrel reaches server-only data access.
 import {
   INVOICE_VAT_PERCENT,
   invoiceAmountsOf,
 } from "@/features/reservations/invoice-amounts";
-import { resolveDisplayRoomNightlyPrice } from "@/features/rooms/occupancy-pricing";
 // eslint-disable-next-line architecture/feature-public-api -- the public reservations barrel reaches server-only data access.
 import { serializeRoomSelectionParam } from "@/features/reservations/room-selection-codec";
 // eslint-disable-next-line architecture/feature-public-api -- the public reservations barrel reaches server-only data access.

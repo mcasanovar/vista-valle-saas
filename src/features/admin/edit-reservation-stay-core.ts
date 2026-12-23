@@ -1,4 +1,4 @@
-import { amountDueClp } from "@/features/reservations/invoice-amounts";
+import { amountDueClp } from "@/features/reservations";
 import {
   editReservationStay,
   ReservationNotFoundError,

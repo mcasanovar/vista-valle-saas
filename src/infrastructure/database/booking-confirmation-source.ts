@@ -2,7 +2,7 @@ import "server-only";
 
 import { eq } from "drizzle-orm";
 import { nights } from "@/features/availability";
-import { amountDueClp } from "@/features/reservations/invoice-amounts";
+import { amountDueClp } from "@/features/reservations";
 import { guests, reservationItems, reservations, rooms } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
 

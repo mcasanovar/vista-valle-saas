@@ -13,6 +13,6 @@
 ## 3. Verificación
 
 - [x] 3.1 `tests/invoice-vat.test.ts`.
-- [ ] 3.2 Ejecutar `npm run typecheck`, `npm run lint`, la suite unitaria y `npm run build:test`.
+- [x] 3.2 Ejecutar `npm run typecheck`, `npm run lint`, la suite unitaria y `npm run build:test` (8 pruebas de disponibilidad y pre-reserva ya fallan en `dev`).
 - [ ] 3.3 Ejecutar `openspec validate --change bill-vat-on-reservation-invoices --strict`.
 - [ ] 3.4 Prueba en la vista previa: agregar factura a una reserva y revisar detalle y resumen.
