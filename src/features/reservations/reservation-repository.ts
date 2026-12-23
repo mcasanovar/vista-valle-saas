@@ -3,6 +3,7 @@ import {
   type MockRoomLockOperationContext,
 } from "@/features/availability";
 
+import { amountDueClp } from "./invoice-amounts";
 import type { ReservationItemPricingResult } from "./pricing";
 
 export type ReservationStatus =
@@ -318,16 +319,21 @@ export type ReservationRepository<TContext> = Readonly<{
     input: EditReservationStayTransactionInput
   ) => Promise<ReservationRecord>;
   /**
-   * Non-transactional add/edit/remove of a reservation's invoice request
+   * Add/edit/remove of a reservation's invoice request
    * (`invoiceRequest: null` clears it) - see
-   * `@/features/reservations/edit-reservation-invoice`. Like
-   * `GuestRepository.updateGuest`, this never touches dates, pricing, or
-   * status, so it needs no room lock and no `TContext`.
+   * `@/features/reservations/edit-reservation-invoice`. Never touches dates,
+   * pricing, or status, so it needs no room lock and no `TContext`.
+   * `payments` is present only when the invoice was added or removed: the
+   * reconciliation of the pending balance, written atomically with it.
    */
   updateInvoiceRequest?: (
     reservationId: string,
     invoiceRequest: InvoiceRequest | null,
-    actorUserId?: string
+    actorUserId?: string,
+    payments?: Readonly<{
+      paymentAction: ReservationDateEditPaymentAction;
+      pendingPayAtPropertyPaymentId?: string;
+    }>
   ) => Promise<ReservationRecord>;
   editReservationNightlyRates?: (
     context: TContext,
@@ -513,7 +519,10 @@ export function createMockReservationRepository(
         externalRef: input.externalRef,
       });
       const payment: PayAtPropertyPayment = Object.freeze({
-        amountClp: reservation.totalClp,
+        amountClp: amountDueClp(
+          reservation.totalClp,
+          Boolean(reservation.invoiceRequest)
+        ),
         currency: "CLP",
         externalReference: paymentReference(reservation.publicId),
         id: crypto.randomUUID(),
@@ -847,7 +856,12 @@ export function createMockReservationRepository(
       storage.reservationsById.set(updated.id, updated);
       return updated;
     },
-    updateInvoiceRequest: async (reservationId, invoiceRequest) => {
+    updateInvoiceRequest: async (
+      reservationId,
+      invoiceRequest,
+      _actorUserId,
+      payments
+    ) => {
       const current = storage.reservationsById.get(reservationId);
       if (!current) throw new ReservationNotFoundError(reservationId);
 
@@ -857,6 +871,13 @@ export function createMockReservationRepository(
         updatedAt: new Date(),
       });
       storage.reservationsById.set(updated.id, updated);
+      if (payments) {
+        applyPaymentAction(
+          updated,
+          payments.paymentAction,
+          payments.pendingPayAtPropertyPaymentId
+        );
+      }
       return updated;
     },
   });

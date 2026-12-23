@@ -11,6 +11,7 @@ import type {
   ReservationRepository,
 } from "@/features/reservations";
 import {
+  amountDueClp,
   assertConfirmedTransition,
   paymentReference,
   ReservationNotFoundError,
@@ -125,7 +126,10 @@ export function createDrizzleReservationRepository(
       const [paymentRow] = await tx
         .insert(payments)
         .values({
-          amountClp: reservationRow.totalClp,
+          amountClp: amountDueClp(
+            reservationRow.totalClp,
+            reservationRow.invoiceRequested
+          ),
           externalReference: paymentReference(input.publicId),
           mode: "pay_at_property",
           provider: input.paymentProvider ?? "pay_at_property",
@@ -514,43 +518,77 @@ export function createDrizzleReservationRepository(
         .where(eq(reservationItems.reservationId, updated.id));
       return toReservationRecord(updated, itemRows);
     },
-    updateInvoiceRequest: async (reservationId, invoiceRequest, actorUserId) => {
-      const [current] = await db
-        .select()
-        .from(reservations)
-        .where(eq(reservations.id, reservationId));
-      if (!current) throw new ReservationNotFoundError(reservationId);
+    updateInvoiceRequest: async (
+      reservationId,
+      invoiceRequest,
+      actorUserId,
+      paymentUpdate
+    ) =>
+      db.transaction(async (tx) => {
+        const [current] = await tx
+          .select()
+          .from(reservations)
+          .where(eq(reservations.id, reservationId));
+        if (!current) throw new ReservationNotFoundError(reservationId);
 
-      const [updated] = await db
-        .update(reservations)
-        .set({
-          invoiceBusinessActivity: invoiceRequest?.businessActivity ?? null,
-          invoiceEmail: invoiceRequest?.email ?? null,
-          invoiceName: invoiceRequest?.name ?? null,
-          invoicePhone: invoiceRequest?.phone ?? null,
-          invoiceRequested: Boolean(invoiceRequest),
-          invoiceRut: invoiceRequest?.rut ?? null,
-          updatedAt: new Date(),
-        })
-        .where(eq(reservations.id, reservationId))
-        .returning();
-      if (!updated) throw new ReservationNotFoundError(reservationId);
+        const [updated] = await tx
+          .update(reservations)
+          .set({
+            invoiceBusinessActivity: invoiceRequest?.businessActivity ?? null,
+            invoiceEmail: invoiceRequest?.email ?? null,
+            invoiceName: invoiceRequest?.name ?? null,
+            invoicePhone: invoiceRequest?.phone ?? null,
+            invoiceRequested: Boolean(invoiceRequest),
+            invoiceRut: invoiceRequest?.rut ?? null,
+            updatedAt: new Date(),
+          })
+          .where(eq(reservations.id, reservationId))
+          .returning();
+        if (!updated) throw new ReservationNotFoundError(reservationId);
 
-      await db.insert(auditEvents).values({
-        action: "reservation.invoice_changed",
-        actorUserId,
-        after: { invoiceRequested: Boolean(invoiceRequest) },
-        before: { invoiceRequested: current.invoiceRequested },
-        entityId: updated.id,
-        entityType: "reservation",
-      });
+        const paymentAction = paymentUpdate?.paymentAction;
+        const pendingPaymentId = paymentUpdate?.pendingPayAtPropertyPaymentId;
+        if (paymentAction?.type === "set_pending") {
+          if (pendingPaymentId) {
+            await tx
+              .update(payments)
+              .set({ amountClp: paymentAction.amountClp })
+              .where(eq(payments.id, pendingPaymentId));
+          } else {
+            await tx.insert(payments).values({
+              amountClp: paymentAction.amountClp,
+              externalReference: `${paymentReference(updated.publicId)}:invoice:${crypto.randomUUID()}`,
+              mode: "pay_at_property",
+              provider: "pay_at_property",
+              reservationId: updated.id,
+              status: "pending",
+            });
+          }
+        } else if (
+          paymentAction?.type === "cancel_pending" &&
+          pendingPaymentId
+        ) {
+          await tx
+            .update(payments)
+            .set({ status: "cancelled" })
+            .where(eq(payments.id, pendingPaymentId));
+        }
 
-      const itemRows = await db
-        .select()
-        .from(reservationItems)
-        .where(eq(reservationItems.reservationId, updated.id));
-      return toReservationRecord(updated, itemRows);
-    },
+        await tx.insert(auditEvents).values({
+          action: "reservation.invoice_changed",
+          actorUserId,
+          after: { invoiceRequested: Boolean(invoiceRequest) },
+          before: { invoiceRequested: current.invoiceRequested },
+          entityId: updated.id,
+          entityType: "reservation",
+        });
+
+        const itemRows = await tx
+          .select()
+          .from(reservationItems)
+          .where(eq(reservationItems.reservationId, updated.id));
+        return toReservationRecord(updated, itemRows);
+      }),
     editReservationNightlyRates: async (tx, input) => {
       // The room set and the interval never move here, so every requested
       // line updates an existing row: no diff, no insert, no delete, and no

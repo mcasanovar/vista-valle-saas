@@ -3,6 +3,7 @@ import "server-only";
 import { getServerEnvironment } from "@/config/server";
 import { nights } from "@/features/availability";
 import { getRoomReadSource } from "@/features/rooms";
+import { invoiceVatOf } from "@/features/reservations/invoice-amounts";
 import {
   guestFullName,
   mockGuestRepository,
@@ -45,6 +46,7 @@ export function getMockNotificationTemplateDataSource(): NotificationTemplateDat
         roomName: items[0]?.roomName ?? "Habitación",
         items,
         totalClp: reservation.totalClp,
+        ...invoiceVatOf(reservation),
       });
     },
     getReservationTelegramData: async (reservationId) => {
@@ -73,6 +75,7 @@ export function getMockNotificationTemplateDataSource(): NotificationTemplateDat
         origin: reservation.origin,
         publicId: reservation.publicId,
         totalClp: reservation.totalClp,
+        ...invoiceVatOf(reservation),
       });
     },
     getCompanyQuotationEmailData: async (quotationId) =>

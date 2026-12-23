@@ -3,6 +3,7 @@ import "server-only";
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 
 import type { ReservationOrigin } from "@/features/reservations";
+import { invoiceAmountsOf } from "@/features/reservations/invoice-amounts";
 import { payments, reservationItems, reservations, rooms } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
 
@@ -49,6 +50,8 @@ export type AdminDashboardDailySales = Readonly<{
 
 export type AdminDashboardMonthlySummary = Readonly<{
   approvedRevenueClp: number;
+  /** IVA of the valid reservations checking in during the period that require an invoice, paid or not. */
+  invoiceVatClp: number;
   validReservationCount: number;
   cancelledReservationCount: number;
   noShowReservationCount: number;
@@ -89,7 +92,7 @@ async function queryReservationCountsAndRevenue(
     lte(reservations.checkIn, range.to)
   );
 
-  const [statusRows, [revenueRow]] = await Promise.all([
+  const [statusRows, [revenueRow], invoicedRows] = await Promise.all([
     db
       .select({
         count: sql<number>`count(*)::int`,
@@ -111,6 +114,16 @@ async function queryReservationCountsAndRevenue(
           inArray(reservations.status, validStatuses)
         )
       ),
+    db
+      .select({ totalClp: reservations.totalClp })
+      .from(reservations)
+      .where(
+        and(
+          checkInInRange,
+          eq(reservations.invoiceRequested, true),
+          inArray(reservations.status, validStatuses)
+        )
+      ),
   ]);
 
   const validReservationCount = statusRows
@@ -124,6 +137,11 @@ async function queryReservationCountsAndRevenue(
   return {
     approvedRevenueClp: revenueRow?.approvedRevenueClp ?? 0,
     cancelledReservationCount,
+    // Summed per reservation with the same rounding every other screen uses.
+    invoiceVatClp: invoicedRows.reduce(
+      (total, row) => total + invoiceAmountsOf(row.totalClp).vatClp,
+      0
+    ),
     noShowReservationCount,
     validReservationCount,
   };

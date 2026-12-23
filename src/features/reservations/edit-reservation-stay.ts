@@ -9,6 +9,7 @@ import {
   type RoomOccupancyPrice,
 } from "@/features/rooms";
 
+import { amountDueClp } from "./invoice-amounts";
 import {
   computeMultiRoomReservationPricing,
   type MultiRoomReservationPricingResult,
@@ -406,7 +407,7 @@ export async function editReservationStay<TContext>(
     manualNightlyPricesOf(current)
   );
   const financialSummary = computeReservationStayEditFinancialSummary(
-    pricing.totalClp,
+    amountDueClp(pricing.totalClp, Boolean(current.invoiceRequest)),
     approvedPaymentsClp,
     pendingPayment !== null
   );

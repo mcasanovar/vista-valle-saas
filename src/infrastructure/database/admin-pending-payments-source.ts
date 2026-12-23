@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, eq, inArray } from "drizzle-orm";
 
+import { amountDueClp } from "@/features/reservations/invoice-amounts";
 import type { ReservationOrigin, ReservationStatus } from "@/features/reservations";
 import {
   guests,
@@ -43,6 +44,7 @@ export async function queryPendingPayAtPropertyPayments(
       checkOut: reservations.checkOut,
       firstName: guests.firstName,
       id: reservations.id,
+      invoiceRequested: reservations.invoiceRequested,
       lastName: guests.lastName,
       origin: reservations.origin,
       status: reservations.status,
@@ -93,7 +95,7 @@ export async function queryPendingPayAtPropertyPayments(
         roomId: roomIds[0] ?? "",
         roomIds: Object.freeze(roomIds),
         status: row.status as ReservationStatus,
-        totalClp: row.totalClp,
+        totalClp: amountDueClp(row.totalClp, row.invoiceRequested),
       });
     })
   );

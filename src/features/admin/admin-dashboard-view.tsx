@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  ReceiptText,
   RefreshCw,
   ScrollText,
   Share2,
@@ -599,6 +600,11 @@ function SummaryContent({
   ] as const;
   const secondaryCards = [
     {
+      icon: ReceiptText,
+      label: `IVA del ${periodNoun}`,
+      value: currency.format(summary.kpis.invoiceVatClp),
+    },
+    {
       icon: XCircle,
       label: "Canceladas",
       value: summary.cancelledReservationCount,
@@ -629,7 +635,7 @@ function SummaryContent({
           </article>
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-3 tablet:gap-3.5">
+      <div className="grid grid-cols-2 gap-3 tablet:grid-cols-3 tablet:gap-3.5">
         {secondaryCards.map(({ icon: Icon, label, value }) => (
           <article
             key={label}

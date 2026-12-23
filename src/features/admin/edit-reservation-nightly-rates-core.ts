@@ -1,3 +1,4 @@
+import { amountDueClp } from "@/features/reservations/invoice-amounts";
 import {
   editReservationNightlyRates,
   InvalidNightlyRateError,
@@ -103,7 +104,10 @@ export async function editAdminReservationNightlyRatesWithResult(
     financialSummary = Object.freeze({
       overpaymentClp: outcome.financialSummary.overpaymentClp,
       pendingBalanceClp: outcome.financialSummary.pendingBalanceClp,
-      totalClp: outcome.reservation.totalClp,
+      totalClp: amountDueClp(
+        outcome.reservation.totalClp,
+        Boolean(outcome.reservation.invoiceRequest)
+      ),
     });
   } catch (error) {
     if (error instanceof InvalidNightlyRateError) {

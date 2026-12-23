@@ -5,6 +5,7 @@ import { inArray } from "drizzle-orm";
 import { getServerEnvironment } from "@/config/server";
 import { nights } from "@/features/availability";
 import type { NotificationTemplateDataSource } from "@/features/notifications";
+import { invoiceVatOf } from "@/features/reservations/invoice-amounts";
 import { guestFullName } from "@/features/reservations";
 import { rooms } from "@/persistence/schema";
 import { createDrizzleCompanyQuotationRepository } from "./company-quotation-repository";
@@ -68,6 +69,7 @@ export function createProductionNotificationTemplateDataSource(
         publicId: reservation.publicId,
         roomName: items[0]?.roomName ?? "Habitación",
         totalClp: reservation.totalClp,
+        ...invoiceVatOf(reservation),
       });
     },
     getReservationTelegramData: async (reservationId) => {
@@ -97,6 +99,7 @@ export function createProductionNotificationTemplateDataSource(
         origin: reservation.origin,
         publicId: reservation.publicId,
         totalClp: reservation.totalClp,
+        ...invoiceVatOf(reservation),
       });
     },
     getCompanyQuotationEmailData: (quotationId) =>

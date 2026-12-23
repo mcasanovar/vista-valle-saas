@@ -2,6 +2,7 @@ import "server-only";
 
 import { eq } from "drizzle-orm";
 import { nights } from "@/features/availability";
+import { amountDueClp } from "@/features/reservations/invoice-amounts";
 import { guests, reservationItems, reservations, rooms } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
 
@@ -50,6 +51,9 @@ export async function getProductionPublicBookingConfirmation(
     rooms: Object.freeze(
       items.map((item) => Object.freeze({ name: item.name ?? "" }))
     ),
-    totalClp: reservation.totalClp,
+    totalClp: amountDueClp(
+      reservation.totalClp,
+      reservation.paymentMode !== "pay_now" && reservation.invoiceRequested
+    ),
   });
 }

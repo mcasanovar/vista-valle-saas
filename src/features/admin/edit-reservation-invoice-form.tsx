@@ -2,6 +2,10 @@
 import { useId, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
+import {
+  INVOICE_VAT_PERCENT,
+  invoiceAmountsOf,
+} from "@/features/reservations/invoice-amounts";
 import { Button } from "@/presentation/atoms";
 import { useToast } from "@/presentation/organisms";
 import type { EditReservationInvoiceActionResult } from "./edit-reservation-invoice-action";
@@ -17,6 +21,12 @@ export type ReservationInvoiceValues = Readonly<{
   rut: string;
 }>;
 
+const currency = new Intl.NumberFormat("es-CL", {
+  currency: "CLP",
+  maximumFractionDigits: 0,
+  style: "currency",
+});
+
 const emptyInvoice: ReservationInvoiceValues = {
   businessActivity: "",
   email: "",
@@ -28,10 +38,13 @@ const emptyInvoice: ReservationInvoiceValues = {
 export function EditReservationInvoiceForm({
   action,
   invoice,
+  netClp,
   reservationId,
 }: Readonly<{
   action: (data: FormData) => Promise<EditReservationInvoiceActionResult>;
   invoice?: ReservationInvoiceValues;
+  /** The reservation's net total, to show what the invoice adds. */
+  netClp: number;
   reservationId: string;
 }>) {
   const router = useRouter();
@@ -43,6 +56,7 @@ export function EditReservationInvoiceForm({
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string>();
   const { notify } = useToast();
+  const amounts = invoiceAmountsOf(netClp);
 
   const setField = (field: keyof ReservationInvoiceValues, value: string) => {
     setValues((current) => ({ ...current, [field]: value }));
@@ -96,6 +110,13 @@ export function EditReservationInvoiceForm({
         />
         Solicitar factura
       </label>
+      {requested ? (
+        <p className="rounded-md bg-muted px-3 py-2 text-sm text-foreground">
+          Neto {currency.format(amounts.netClp)} + IVA {INVOICE_VAT_PERCENT} %{" "}
+          {currency.format(amounts.vatClp)} ={" "}
+          <strong>{currency.format(amounts.totalClp)}</strong>
+        </p>
+      ) : null}
       {requested ? (
         <div className="grid gap-3 tablet:grid-cols-2">
           <label
