@@ -30,7 +30,10 @@ export type PayAtPropertyConfirmationEmailData = Readonly<{
     roomName: string;
     subtotalClp: number;
   }>[];
+  /** Net total. */
   totalClp: number;
+  /** Present only when the reservation requires an invoice. */
+  invoiceVatClp?: number;
 }>;
 
 export type NewReservationAdminAlertEmailData =
@@ -55,6 +58,7 @@ function ReservationDetails({
   publicId,
   roomName,
   totalClp,
+  invoiceVatClp,
 }: Omit<PayAtPropertyConfirmationEmailData, "contactEmail">) {
   return (
     <dl>
@@ -82,9 +86,21 @@ function ReservationDetails({
         <dt>Huéspedes</dt>
         <dd>{guestCount}</dd>
       </div>
+      {invoiceVatClp === undefined ? null : (
+        <>
+          <div>
+            <dt>Total neto</dt>
+            <dd>{formatClp(totalClp)}</dd>
+          </div>
+          <div>
+            <dt>IVA 19 %</dt>
+            <dd>{formatClp(invoiceVatClp)}</dd>
+          </div>
+        </>
+      )}
       <div>
-        <dt>Total</dt>
-        <dd>{formatClp(totalClp)}</dd>
+        <dt>{invoiceVatClp === undefined ? "Total" : "Total con factura"}</dt>
+        <dd>{formatClp(totalClp + (invoiceVatClp ?? 0))}</dd>
       </div>
     </dl>
   );

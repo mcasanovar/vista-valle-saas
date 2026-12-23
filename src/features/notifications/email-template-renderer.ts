@@ -65,6 +65,14 @@ function reservationStaySummary(
   return `<tr><td style="padding:0 24px 8px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f5f1eb"><tr><td style="padding:12px;font:14px Arial,sans-serif"><strong>Entrada</strong><br />${escapeHtml(formatLongDate(data.checkIn))}</td><td style="padding:12px;font:14px Arial,sans-serif"><strong>Salida</strong><br />${escapeHtml(formatLongDate(data.checkOut))}</td></tr><tr><td style="padding:12px;font:14px Arial,sans-serif"><strong>Noches</strong><br />${escapeHtml(data.nights)}</td><td style="padding:12px;font:14px Arial,sans-serif"><strong>Huéspedes</strong><br />${escapeHtml(guestCountLabel(data.guestCount))}</td></tr></table></td></tr>`;
 }
 
+/** Net total and IVA, above the total of a reservation that requires an invoice. */
+function invoiceVatLines(
+  data: Readonly<{ invoiceVatClp?: number; totalClp: number }>
+) {
+  if (data.invoiceVatClp === undefined) return "";
+  return `<span style="font:14px Arial,sans-serif">Total neto: ${escapeHtml(formatClp(data.totalClp))}<br />IVA 19 %: ${escapeHtml(formatClp(data.invoiceVatClp))}</span><br />`;
+}
+
 /**
  * One row per room. The room and its occupancy share a single cell so the
  * line reads as one sentence - "Cabaña Alerce — 2 personas" - in clients
@@ -85,7 +93,7 @@ function reservationRooms(
         }</td><td style="padding:12px;border-bottom:1px solid #e7dfd5;text-align:right;font:14px Arial,sans-serif">${escapeHtml(formatClp(item.subtotalClp))}</td></tr>`
     )
     .join("");
-  return `<tr><td style="padding:8px 24px 16px"><table width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><caption style="padding:0 0 10px;text-align:left;font:700 18px Georgia,serif;color:#211c18">Habitaciones</caption><thead><tr><th scope="col" style="padding:10px 12px;background:#211c18;color:#ffffff;text-align:left;font:12px Arial,sans-serif">Habitación</th><th scope="col" style="padding:10px 12px;background:#211c18;color:#ffffff;text-align:right;font:12px Arial,sans-serif">Subtotal</th></tr></thead><tbody>${rows}</tbody></table></td></tr><tr><td style="padding:0 24px 24px;text-align:right;color:#211c18"><span style="font:700 14px Arial,sans-serif">Total</span><br /><strong style="font:700 24px Georgia,serif;color:#9a6b22">${escapeHtml(formatClp(data.totalClp))}</strong></td></tr>`;
+  return `<tr><td style="padding:8px 24px 16px"><table width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><caption style="padding:0 0 10px;text-align:left;font:700 18px Georgia,serif;color:#211c18">Habitaciones</caption><thead><tr><th scope="col" style="padding:10px 12px;background:#211c18;color:#ffffff;text-align:left;font:12px Arial,sans-serif">Habitación</th><th scope="col" style="padding:10px 12px;background:#211c18;color:#ffffff;text-align:right;font:12px Arial,sans-serif">Subtotal</th></tr></thead><tbody>${rows}</tbody></table></td></tr><tr><td style="padding:0 24px 24px;text-align:right;color:#211c18">${invoiceVatLines(data)}<span style="font:700 14px Arial,sans-serif">${data.invoiceVatClp === undefined ? "Total" : "Total con factura"}</span><br /><strong style="font:700 24px Georgia,serif;color:#9a6b22">${escapeHtml(formatClp(data.totalClp + (data.invoiceVatClp ?? 0)))}</strong></td></tr>`;
 }
 
 function paragraph(content: string) {

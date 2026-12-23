@@ -19,6 +19,10 @@ import { editReservationGuestContactAction } from "@/features/admin/edit-reserva
 import { EditReservationGuestContactForm } from "@/features/admin/edit-reservation-guest-contact-form";
 import { editReservationInvoiceAction } from "@/features/admin/edit-reservation-invoice-action";
 import { EditReservationInvoiceForm } from "@/features/admin/edit-reservation-invoice-form";
+import {
+  INVOICE_VAT_PERCENT,
+  invoiceAmountsOf,
+} from "@/features/reservations/invoice-amounts";
 import { editAdminReservationNightlyRatesAction } from "@/features/admin/edit-reservation-nightly-rates-action";
 import { EditReservationNightlyRatesForm } from "@/features/admin/edit-reservation-nightly-rates-form";
 import { editAdminReservationOriginAction } from "@/features/admin/edit-reservation-origin-action";
@@ -110,8 +114,14 @@ export default async function ReservationDetail({
   const approvedPaymentsClp = reservation.payments
     .filter((payment) => payment.status === "approved")
     .reduce((total, payment) => total + payment.amountClp, 0);
+  // The reservation total is net; IVA is billed on top when it requires an
+  // invoice, so what the guest owes is what payments are compared against.
+  const invoiceAmounts = reservation.invoiceRequest
+    ? invoiceAmountsOf(reservation.totalClp)
+    : null;
   const overpaymentClp = Math.max(
-    approvedPaymentsClp - reservation.totalClp,
+    approvedPaymentsClp -
+      (invoiceAmounts?.totalClp ?? reservation.totalClp),
     0
   );
   // Two separate questions that used to share one condition. Whether the
@@ -171,7 +181,7 @@ export default async function ReservationDetail({
           className="rounded-lg border border-destructive bg-[var(--admin-reservation-cancelled-background)] p-3 text-sm text-destructive"
         >
           Esta reserva tiene un sobrepago de {currency.format(overpaymentClp)}{" "}
-          tras una modificación de fechas. Requiere resolución financiera
+          tras una modificación de la reserva. Requiere resolución financiera
           manual; no se genera una devolución automática.
         </p>
       ) : null}
@@ -234,9 +244,21 @@ export default async function ReservationDetail({
           ))}
         </ul>
         <p className="mt-3 flex items-center justify-between text-lg font-bold">
-          <span>Total</span>
+          <span>{invoiceAmounts ? "Total neto" : "Total"}</span>
           <span>{currency.format(reservation.totalClp)}</span>
         </p>
+        {invoiceAmounts ? (
+          <dl className="mt-1 space-y-1">
+            <div className="flex items-center justify-between text-sm text-muted-foreground">
+              <dt>IVA ({INVOICE_VAT_PERCENT} %)</dt>
+              <dd>{currency.format(invoiceAmounts.vatClp)}</dd>
+            </div>
+            <div className="flex items-center justify-between text-lg font-bold">
+              <dt>Total con factura</dt>
+              <dd>{currency.format(invoiceAmounts.totalClp)}</dd>
+            </div>
+          </dl>
+        ) : null}
         {isExternalPlatformOrigin ? (
           <p className="mt-4 rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
             Editar la estadía de esta reserva no se refleja en{" "}
@@ -304,6 +326,7 @@ export default async function ReservationDetail({
           <EditReservationInvoiceForm
             action={editReservationInvoiceAction}
             invoice={reservation.invoiceRequest}
+            netClp={reservation.totalClp}
             reservationId={reservation.id}
           />
         </div>

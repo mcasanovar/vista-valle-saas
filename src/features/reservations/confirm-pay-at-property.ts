@@ -25,6 +25,7 @@ import {
   type CreatePayAtPropertyReservationRoom,
 } from "./create-pay-at-property-reservation";
 import { selectedRooms, toResolvedRoom } from "./room-selection";
+import { amountDueClp } from "./invoice-amounts";
 import {
   createCanonicalMockGuestRepository,
   type GuestRepository,
@@ -144,7 +145,10 @@ export async function getMockReservationPaymentAdminView(id: string) {
     roomIds: Object.freeze(reservation.items.map((item) => item.roomId)),
     origin: reservation.origin,
     status: reservation.status,
-    totalClp: reservation.totalClp,
+    totalClp: amountDueClp(
+      reservation.totalClp,
+      Boolean(reservation.invoiceRequest)
+    ),
     paymentStatus: pending ? "pending" : "approved",
     guestName: await mockGuestNameFor(reservation.guestId),
   });
@@ -269,7 +273,10 @@ export async function confirmPayAtPropertyBookingWith<TContext>(
       paymentMode: "PAY_AT_PROPERTY",
       publicId: created.reservation.publicId,
       room: Object.freeze({ name: selected[0]!.room.name }),
-      totalClp: created.reservation.totalClp,
+      totalClp: amountDueClp(
+        created.reservation.totalClp,
+        Boolean(created.reservation.invoiceRequest)
+      ),
     });
     createWebsiteChannelSyncTasks(
       created.reservation.id,
@@ -411,6 +418,10 @@ export async function getPublicBookingConfirmation(publicId: string) {
         .filter((item): item is NonNullable<typeof item> => Boolean(item))
         .map((item) => Object.freeze({ name: item.name }))
     ),
-    totalClp: reservation.totalClp,
+    totalClp: amountDueClp(
+      reservation.totalClp,
+      reservation.paymentMode !== "pay_now" &&
+        Boolean(reservation.invoiceRequest)
+    ),
   });
 }

@@ -281,6 +281,7 @@ const emptySummary: AdminDashboardSummary = {
   dailySales: [],
   kpis: {
     approvedRevenueClp: 0,
+    invoiceVatClp: 0,
     validReservationCount: 0,
     occupancyPercentage: 0,
     openAlerts: 0,

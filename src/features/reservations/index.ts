@@ -19,6 +19,7 @@ export * from "@/features/reservations/edit-reservation-origin";
 export * from "@/features/reservations/edit-reservation-dates";
 export * from "@/features/reservations/edit-reservation-guest-contact";
 export * from "@/features/reservations/edit-reservation-invoice";
+export * from "@/features/reservations/invoice-amounts";
 export * from "@/features/reservations/guest-form-validation";
 export { GuestInformationForm } from "@/features/reservations/guest-information-form";
 export * from "@/features/reservations/booking-summary";

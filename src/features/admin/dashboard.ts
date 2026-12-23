@@ -13,6 +13,7 @@ import type {
   ReservationOrigin,
   ReservationStatus,
 } from "@/features/reservations";
+import { invoiceAmountsOf } from "@/features/reservations";
 import {
   allOrigins,
   daysBetweenInclusive,
@@ -38,6 +39,7 @@ import { requireAdministrator } from "@/infrastructure/auth/authorization";
 
 export type AdminDashboardKpis = Readonly<{
   approvedRevenueClp: number;
+  invoiceVatClp: number;
   validReservationCount: number;
   occupancyPercentage: number;
   openAlerts: number;
@@ -211,6 +213,8 @@ export type MockDashboardReservation = Readonly<{
   checkOut: string;
   roomId: string;
   payments: readonly MockDashboardPayment[];
+  /** Net total of a reservation that requires an invoice; absent otherwise. */
+  invoicedNetClp?: number;
 }>;
 
 export type MockDashboardRoom = Readonly<{
@@ -316,6 +320,13 @@ export function aggregateMockMonthlySummary(
     ).length,
     channelBreakdown: Object.freeze(channelBreakdown),
     dailySales: Object.freeze(dailySales),
+    invoiceVatClp: validReservations.reduce(
+      (total, row) =>
+        row.invoicedNetClp === undefined
+          ? total
+          : total + invoiceAmountsOf(row.invoicedNetClp).vatClp,
+      0
+    ),
     noShowReservationCount: inRange.filter((row) => row.status === "no_show")
       .length,
     roomOccupancy: Object.freeze(roomOccupancy),
@@ -370,6 +381,7 @@ function toSummary(
     dailySales: core.dailySales,
     kpis: Object.freeze({
       approvedRevenueClp: core.approvedRevenueClp,
+      invoiceVatClp: core.invoiceVatClp,
       occupancyPercentage: averageOccupancy(core.roomOccupancy),
       openAlerts,
       validReservationCount: core.validReservationCount,

@@ -147,7 +147,9 @@ export function PrebookingReviewController({
             <Price amount={review.totalClp} />
           </div>
         </section>
-        <GuestInformationForm />
+        <GuestInformationForm
+          netTotalClp={payAtPropertyEnabled ? review.totalClp : undefined}
+        />
         <BookingConfirmationController
           bookingEnabled={bookingEnabled}
           payAtPropertyEnabled={payAtPropertyEnabled}
