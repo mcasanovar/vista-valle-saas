@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 
 import { auditEvents, payments } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
+import { redeemReservationCoupon } from "./coupon-repository";
 
 export class PendingPayAtPropertyPaymentNotFoundError extends Error {
   readonly code = "PENDING_PAY_AT_PROPERTY_PAYMENT_NOT_FOUND" as const;
@@ -59,28 +60,32 @@ export async function collectPayAtPropertyPayment(
     throw new Error("Payment amount must equal the total");
   }
 
-  const [updated] = await db
-    .update(payments)
-    .set({
-      paymentMethod: input.medium,
-      receivedAt: new Date(`${input.collectedOn}T00:00:00.000Z`),
-      recordedByUserId: input.recordedByUserId,
-      status: "approved",
-    })
-    .where(eq(payments.id, pending.id))
-    .returning();
-  if (!updated) throw new Error("Failed to update pay-at-property payment");
+  // The payment and the coupon it burns are written together or not at all.
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(payments)
+      .set({
+        paymentMethod: input.medium,
+        receivedAt: new Date(`${input.collectedOn}T00:00:00.000Z`),
+        recordedByUserId: input.recordedByUserId,
+        status: "approved",
+      })
+      .where(eq(payments.id, pending.id))
+      .returning();
+    if (!updated) throw new Error("Failed to update pay-at-property payment");
+    await redeemReservationCoupon(tx, reservationId);
 
-  await db.insert(auditEvents).values({
-    action: "payment.collected",
-    actorUserId: input.recordedByUserId,
-    after: { status: "approved" },
-    before: { status: "pending" },
-    entityId: updated.id,
-    entityType: "payment",
+    await tx.insert(auditEvents).values({
+      action: "payment.collected",
+      actorUserId: input.recordedByUserId,
+      after: { status: "approved" },
+      before: { status: "pending" },
+      entityId: updated.id,
+      entityType: "payment",
+    });
+
+    return updated;
   });
-
-  return updated;
 }
 
 export class PendingPaymentNotFoundError extends Error {
@@ -107,26 +112,31 @@ export async function markPendingPaymentAsPaid(
     );
   }
 
-  const [updated] = await db
-    .update(payments)
-    .set({
-      paymentMethod: pending.paymentMethod ?? "manual_admin_override",
-      receivedAt: new Date(),
-      recordedByUserId,
-      status: "approved",
-    })
-    .where(eq(payments.id, pending.id))
-    .returning();
-  if (!updated) throw new Error("Failed to update payment");
+  // The payment and the coupon it burns are written together or not at all.
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(payments)
+      .set({
+        paymentMethod: pending.paymentMethod ?? "manual_admin_override",
+        receivedAt: new Date(),
+        recordedByUserId,
+        status: "approved",
+      })
+      .where(eq(payments.id, pending.id))
+      .returning();
+    if (!updated) throw new Error("Failed to update payment");
+    if (updated.reservationId)
+      await redeemReservationCoupon(tx, updated.reservationId);
 
-  await db.insert(auditEvents).values({
-    action: "payment.collected",
-    actorUserId: recordedByUserId,
-    after: { status: "approved" },
-    before: { status: "pending" },
-    entityId: updated.id,
-    entityType: "payment",
+    await tx.insert(auditEvents).values({
+      action: "payment.collected",
+      actorUserId: recordedByUserId,
+      after: { status: "approved" },
+      before: { status: "pending" },
+      entityId: updated.id,
+      entityType: "payment",
+    });
+
+    return updated;
   });
-
-  return updated;
 }

@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { AppliedCoupon } from "@/features/coupons/coupon";
 import type { ReservationOrigin } from "@/features/reservations";
 import type { CompanyQuotationRecord } from "@/features/company-quotations";
 
@@ -32,6 +33,8 @@ export type PayAtPropertyConfirmationEmailData = Readonly<{
   }>[];
   /** Net total. */
   totalClp: number;
+  /** Present when the reservation was booked with a discount coupon. */
+  coupon?: AppliedCoupon;
   /** Present only when the reservation requires an invoice. */
   invoiceVatClp?: number;
 }>;

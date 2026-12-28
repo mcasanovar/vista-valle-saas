@@ -28,6 +28,8 @@ import { EditReservationNightlyRatesForm } from "@/features/admin/edit-reservati
 import { editAdminReservationOriginAction } from "@/features/admin/edit-reservation-origin-action";
 import { EditReservationOriginForm } from "@/features/admin/edit-reservation-origin-form";
 import { allowsManualNightlyRate } from "@/features/reservations";
+import { discountWithinTotalClp } from "@/features/coupons/coupon";
+import { ReservationCouponCard } from "@/features/admin/reservation-coupon";
 import { requireAdministrator } from "@/infrastructure/auth/authorization";
 
 export const dynamic = "force-dynamic";
@@ -124,6 +126,10 @@ export default async function ReservationDetail({
       (invoiceAmounts?.totalClp ?? reservation.totalClp),
     0
   );
+  const couponDiscountClp = discountWithinTotalClp(
+    reservation.items,
+    reservation.totalClp
+  );
   // Two separate questions that used to share one condition. Whether the
   // reservation admits a hand-set nightly value now includes `whatsapp`;
   // whether there is an external platform the property has to keep in sync
@@ -186,6 +192,11 @@ export default async function ReservationDetail({
         </p>
       ) : null}
 
+      <ReservationCouponCard
+        coupon={reservation.coupon}
+        discountClp={couponDiscountClp}
+      />
+
       <section aria-labelledby="guest-heading" className="rounded-xl border border-border bg-card p-4">
         <h2 id="guest-heading" className="font-heading text-lg">
           Huésped
@@ -243,6 +254,12 @@ export default async function ReservationDetail({
             </li>
           ))}
         </ul>
+        {couponDiscountClp > 0 ? (
+          <p className="mt-3 flex items-center justify-between text-sm text-muted-foreground">
+            <span>Descuento de cupón</span>
+            <span>-{currency.format(couponDiscountClp)}</span>
+          </p>
+        ) : null}
         <p className="mt-3 flex items-center justify-between text-lg font-bold">
           <span>{invoiceAmounts ? "Total neto" : "Total"}</span>
           <span>{currency.format(reservation.totalClp)}</span>

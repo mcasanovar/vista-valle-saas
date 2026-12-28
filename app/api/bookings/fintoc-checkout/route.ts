@@ -1,4 +1,8 @@
 import { RoomLockConflictError } from "@/features/availability";
+import {
+  CouponCoversTotalError,
+  CouponUnavailableError,
+} from "@/features/coupons/coupon";
 import { publicOnlineCheckoutCandidate } from "@/features/reservations";
 import { isBookingAcceptanceEnabled } from "@/features/reservations/confirm-pay-at-property";
 import {
@@ -64,7 +68,7 @@ export async function POST(request: Request) {
       publicOnlineCheckoutCandidate(await request.json())
     );
     return Response.json(
-      { redirectUrl: result.redirectUrl },
+      { paymentId: result.paymentId, redirectUrl: result.redirectUrl },
       { status: 201 }
     );
   } catch (error) {
@@ -74,12 +78,20 @@ export async function POST(request: Request) {
         { status: 409 }
       );
     }
+    if (
+      error instanceof CouponUnavailableError ||
+      error instanceof CouponCoversTotalError
+    ) {
+      return Response.json({ message: error.message }, { status: 400 });
+    }
     if (error instanceof FintocCheckoutInputError) {
       return Response.json({ message: error.message }, { status: 400 });
     }
     if (error instanceof FintocCheckoutUnavailableError) {
       return Response.json(
-        { message: "No pudimos iniciar el pago en línea. Inténtalo nuevamente." },
+        {
+          message: "No pudimos iniciar el pago en línea. Inténtalo nuevamente.",
+        },
         { status: 503 }
       );
     }

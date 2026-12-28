@@ -413,9 +413,7 @@ function DailySalesChart({
               </p>
               <p className="text-[11px] text-white/70">
                 {days[hovered]!.reservationCount}{" "}
-                {days[hovered]!.reservationCount === 1
-                  ? "reserva"
-                  : "reservas"}
+                {days[hovered]!.reservationCount === 1 ? "reserva" : "reservas"}
               </p>
             </div>
           ) : null}
@@ -486,6 +484,15 @@ function DailySalesChart({
   );
 }
 
+function CouponTag({ code }: Readonly<{ code?: string }>) {
+  if (!code) return null;
+  return (
+    <span className="mt-0.5 block text-[11px] font-bold text-[var(--admin-warning)]">
+      Con cupón {code}
+    </span>
+  );
+}
+
 function RecentReservations({
   rows,
 }: Readonly<{ rows: readonly AdminRecentReservation[] }>) {
@@ -511,7 +518,10 @@ function RecentReservations({
             key={row.id}
             className="grid grid-cols-[2fr_1.2fr_1fr_1fr_1fr_1fr] items-center border-b border-[#f2f3f7] px-5 py-3 text-sm last:border-0"
           >
-            <span className="font-semibold">{row.guest}</span>
+            <span className="font-semibold">
+              {row.guest}
+              <CouponTag code={row.couponCode} />
+            </span>
             <span className="text-muted-foreground">{row.room}</span>
             <span className="text-muted-foreground">
               {formatDate(row.checkIn)}
@@ -533,7 +543,10 @@ function RecentReservations({
             className="flex items-center justify-between border-b border-[#f2f3f7] px-[18px] py-[13px] last:border-0"
           >
             <div>
-              <p className="text-sm font-semibold">{row.guest}</p>
+              <p className="text-sm font-semibold">
+                {row.guest}
+                <CouponTag code={row.couponCode} />
+              </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {row.room} · {formatDate(row.checkIn)} –{" "}
                 {formatDate(row.checkOut)}
@@ -555,7 +568,10 @@ function RecentReservations({
             className="rounded-xl border border-border bg-card p-3.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold">{row.guest}</h3>
+              <h3 className="text-base font-bold">
+                {row.guest}
+                <CouponTag code={row.couponCode} />
+              </h3>
               <StatusBadge status={row.status} />
             </div>
             <p className="mt-2 text-[13px] text-muted-foreground">
@@ -624,7 +640,10 @@ function SummaryContent({
             className="rounded-xl border border-border bg-card p-3.5 tablet:p-4 laptop:p-[18px]"
           >
             <p className="flex items-center gap-1.5 text-[13px] font-semibold text-muted-foreground">
-              <Icon aria-hidden="true" className="size-3.5 shrink-0 text-accent" />
+              <Icon
+                aria-hidden="true"
+                className="size-3.5 shrink-0 text-accent"
+              />
               {label}
             </p>
             <div className="mt-1.5 flex flex-wrap items-baseline gap-2">
@@ -642,7 +661,10 @@ function SummaryContent({
             className="rounded-xl border border-border bg-card p-3.5"
           >
             <p className="flex items-center gap-1.5 text-[13px] font-semibold text-muted-foreground">
-              <Icon aria-hidden="true" className="size-3.5 shrink-0 text-accent" />
+              <Icon
+                aria-hidden="true"
+                className="size-3.5 shrink-0 text-accent"
+              />
               {label}
             </p>
             <p className="mt-1.5 font-heading text-xl font-extrabold text-[#181d2b]">
@@ -749,13 +771,29 @@ export function AdminDashboardView({ initialSummary, initialPeriod }: Props) {
           </button>
         </div>
         <div className="mt-3 flex items-center gap-2 tablet:hidden">
-          <YearSelector disabled={loading} onChange={changeYear} year={period.year} />
-          <MonthSelector disabled={loading} onChange={changeMonth} period={period} />
+          <YearSelector
+            disabled={loading}
+            onChange={changeYear}
+            year={period.year}
+          />
+          <MonthSelector
+            disabled={loading}
+            onChange={changeMonth}
+            period={period}
+          />
         </div>
       </header>
       <div className="hidden items-center gap-2 tablet:flex">
-        <YearSelector disabled={loading} onChange={changeYear} year={period.year} />
-        <MonthSelector disabled={loading} onChange={changeMonth} period={period} />
+        <YearSelector
+          disabled={loading}
+          onChange={changeYear}
+          year={period.year}
+        />
+        <MonthSelector
+          disabled={loading}
+          onChange={changeMonth}
+          period={period}
+        />
       </div>
       <button
         type="button"

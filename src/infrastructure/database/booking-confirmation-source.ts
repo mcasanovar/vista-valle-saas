@@ -2,9 +2,14 @@ import "server-only";
 
 import { eq } from "drizzle-orm";
 import { nights } from "@/features/availability";
+import {
+  couponShortLabel,
+  discountWithinTotalClp,
+} from "@/features/coupons/coupon";
 import { amountDueClp } from "@/features/reservations";
 import { guests, reservationItems, reservations, rooms } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
+import { findAppliedCoupon } from "./coupon-repository";
 
 /**
  * Read-only, Drizzle/PostgreSQL-backed composition for the public booking
@@ -30,13 +35,21 @@ export async function getProductionPublicBookingConfirmation(
   if (!guest) return null;
 
   const items = await db
-    .select({ name: rooms.name, guestCount: reservationItems.guestCount })
+    .select({
+      name: rooms.name,
+      guestCount: reservationItems.guestCount,
+      subtotalClp: reservationItems.subtotalClp,
+    })
     .from(reservationItems)
     .innerJoin(rooms, eq(reservationItems.roomId, rooms.id))
     .where(eq(reservationItems.reservationId, reservation.id));
   if (items.length === 0) return null;
 
+  const couponDiscountClp = discountWithinTotalClp(items, reservation.totalClp);
+  const coupon = await findAppliedCoupon(db, reservation.id);
   return Object.freeze({
+    ...(couponDiscountClp > 0 ? { couponDiscountClp } : {}),
+    ...(coupon ? { couponLabel: couponShortLabel(coupon) } : {}),
     checkIn: reservation.checkIn,
     checkOut: reservation.checkOut,
     guest: Object.freeze({ firstName: guest.firstName }),

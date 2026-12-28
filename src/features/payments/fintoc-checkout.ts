@@ -38,6 +38,7 @@ export type InitiateFintocCheckoutParams<TContext> = Readonly<{
 
 export type InitiatedFintocCheckout = Readonly<{
   hold: ReservationHoldRecord;
+  paymentId: string;
   redirectUrl: string;
 }>;
 

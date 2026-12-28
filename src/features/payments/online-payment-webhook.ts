@@ -9,12 +9,22 @@ import {
 import type { RoomLockGateway } from "@/features/availability";
 import type { NotificationOutboxWriter } from "@/features/notifications";
 
+import { captureServerException } from "@/infrastructure/observability/sentry";
+
 import { recordPaymentChargebackAlert } from "./chargeback-alert";
-import type { FintocPaymentRecord, FintocPaymentRepository } from "./fintoc-payment-repository";
+import type {
+  FintocPaymentRecord,
+  FintocPaymentRepository,
+} from "./fintoc-payment-repository";
 import type { NormalizedPaymentEvent } from "./online-payment-provider";
 
 export type ProcessOnlinePaymentWebhookEventParams<TContext> = Readonly<{
   event: NormalizedPaymentEvent;
+  /**
+   * When given, a failed payment releases its hold only after the checkout is
+   * closed and nothing else is paid or pending for it.
+   */
+  abandonCheckoutSession?: (externalReference: string) => Promise<boolean>;
   guestRepository: GuestRepository<TContext>;
   /** Optional so tests/callers that don't care about notifications can omit it. */
   notificationOutboxWriter?: NotificationOutboxWriter<TContext> | null;
@@ -59,6 +69,7 @@ export async function processOnlinePaymentWebhookEvent<TContext>(
   params: ProcessOnlinePaymentWebhookEventParams<TContext>
 ): Promise<ProcessOnlinePaymentWebhookEventResult> {
   const {
+    abandonCheckoutSession,
     event,
     guestRepository,
     notificationOutboxWriter,
@@ -104,6 +115,17 @@ export async function processOnlinePaymentWebhookEvent<TContext>(
   // Already in a final state (a retried/duplicate event that slipped past
   // event-id idempotency, e.g. a redelivery with a new event id).
   if (isFinalStatus(payment.status)) {
+    // Money for a checkout already released: someone has to refund it.
+    if (
+      event.paymentIntentStatus === "succeeded" &&
+      (payment.status === "rejected" || payment.status === "cancelled")
+    ) {
+      await captureServerException(
+        "online_payment.approved_after_release",
+        new Error("Payment approved for a released checkout"),
+        { paymentId: payment.id }
+      );
+    }
     return Object.freeze({ outcome: "ignored_duplicate" });
   }
 
@@ -156,11 +178,25 @@ export async function processOnlinePaymentWebhookEvent<TContext>(
     case "failed":
     case "rejected":
     case "expired": {
+      // The provider may let the guest retry inside its own page; close it
+      // first so that a retry cannot charge for a released room.
+      if (
+        abandonCheckoutSession &&
+        !(await abandonCheckoutSession(payment.externalReference).catch(
+          () => false
+        ))
+      ) {
+        return Object.freeze({ outcome: "no_action" });
+      }
       const status =
         event.paymentIntentStatus === "expired" ? "cancelled" : "rejected";
       await paymentRepository.markFailed(payment, status, paymentIntentId);
       if (hold) {
-        await releaseFailedPayNowHold({ hold, holdRepository, roomLockGateway });
+        await releaseFailedPayNowHold({
+          hold,
+          holdRepository,
+          roomLockGateway,
+        });
       }
       return Object.freeze({ outcome: "payment_failed" });
     }

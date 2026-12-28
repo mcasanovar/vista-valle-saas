@@ -1,4 +1,5 @@
 import { RoomLockConflictError } from "@/features/availability";
+import { CouponUnavailableError } from "@/features/coupons/coupon";
 import {
   BookingConfirmationInputError,
   BookingConfirmationUnavailableError,
@@ -86,6 +87,9 @@ export async function POST(request: Request) {
         { message: "La habitación ya no está disponible para esas fechas." },
         { status: 409 }
       );
+    }
+    if (error instanceof CouponUnavailableError) {
+      return Response.json({ message: error.message }, { status: 400 });
     }
     if (error instanceof BookingConfirmationInputError) {
       return Response.json({ message: error.message }, { status: 400 });
