@@ -10,7 +10,6 @@ export const metadata: Metadata = {
   description:
     "Cotiza alojamiento para empresas en Vista Valle, Illapel, y calcula el valor total de la estadía de tu equipo.",
   alternates: { canonical: "/cotizacion-empresa" },
-  robots: { follow: true, index: false },
 };
 
 export default function CompanyQuotationPage() {
