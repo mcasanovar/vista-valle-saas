@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { metadata as companyQuotationMetadata } from "../app/cotizacion-empresa/page";
 import robots from "../app/robots";
 import sitemap from "../app/sitemap";
 import { generateMetadata } from "../app/habitaciones/[slug]/page";
@@ -59,6 +60,13 @@ describe("public discovery metadata", () => {
       "http://127.0.0.1:3000/cotizacion-empresa",
     ]);
     expect(urls.join(" ")).not.toMatch(/admin|habitacion-valle-demo/);
+  });
+
+  it("lets search engines index the company quotation page listed in the sitemap", () => {
+    expect(companyQuotationMetadata.robots).toBeUndefined();
+    expect(companyQuotationMetadata.alternates?.canonical).toBe(
+      "/cotizacion-empresa"
+    );
   });
 
   it("declares a lastModified date for every sitemap entry", async () => {
