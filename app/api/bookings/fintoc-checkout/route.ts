@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       publicOnlineCheckoutCandidate(await request.json())
     );
     return Response.json(
-      { redirectUrl: result.redirectUrl },
+      { paymentId: result.paymentId, redirectUrl: result.redirectUrl },
       { status: 201 }
     );
   } catch (error) {
@@ -89,7 +89,9 @@ export async function POST(request: Request) {
     }
     if (error instanceof FintocCheckoutUnavailableError) {
       return Response.json(
-        { message: "No pudimos iniciar el pago en línea. Inténtalo nuevamente." },
+        {
+          message: "No pudimos iniciar el pago en línea. Inténtalo nuevamente.",
+        },
         { status: 503 }
       );
     }

@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { clearStoredCouponCode } from "@/features/coupons/stored-coupon";
+// eslint-disable-next-line architecture/feature-public-api -- browser-safe session storage only.
+import { storePendingCheckout } from "@/features/payments/pending-checkout";
 import { Button, Feedback } from "@/presentation/atoms";
 import {
   publicApiResponseError,
@@ -13,6 +15,7 @@ import { clearSessionRoomSelection } from "./selection-session";
 
 type ConfirmationResponse = Readonly<{ publicId: string; message?: string }>;
 type OnlineCheckoutResponse = Readonly<{
+  paymentId?: string;
   redirectUrl: string;
   message?: string;
 }>;
@@ -132,6 +135,11 @@ export function BookingConfirmationController({
           "No pudimos iniciar el pago en línea. Inténtalo nuevamente."
         );
       }
+      if (body.paymentId)
+        storePendingCheckout({
+          paymentId: body.paymentId,
+          returnQuery: query.toString(),
+        });
       clearSessionRoomSelection();
       clearStoredCouponCode();
       window.location.href = body.redirectUrl;
@@ -161,7 +169,8 @@ export function BookingConfirmationController({
 
   const confirm = () => {
     if (selectedMode === "fintoc") return void confirmOnline("fintoc");
-    if (selectedMode === "mercado_pago") return void confirmOnline("mercado_pago");
+    if (selectedMode === "mercado_pago")
+      return void confirmOnline("mercado_pago");
     if (selectedMode === "pay_at_property") return void confirmPayAtProperty();
   };
 
@@ -259,7 +268,9 @@ export function BookingConfirmationController({
               style={{ accentColor: "var(--color-accent)" }}
             />
             <span>
-              <span className="block font-semibold">Transferencia bancaria</span>
+              <span className="block font-semibold">
+                Transferencia bancaria
+              </span>
               <span className="block text-sm text-muted-foreground">
                 Paga ahora de forma segura con Fintoc.
               </span>

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getServerEnvironment } from "@/config/server";
+import { captureServerException } from "@/infrastructure/observability/sentry";
 
 const MERCADO_PAGO_API_BASE_URL = "https://api.mercadopago.com";
 
@@ -56,9 +57,25 @@ export type MercadoPagoTransport = Readonly<{
     input: CreateMercadoPagoPreferenceInput
   ) => Promise<MercadoPagoPreference>;
   getPayment: (paymentId: string) => Promise<MercadoPagoPayment>;
+  /** Expires the preference and reports whether nothing was paid with it. */
+  abandonCheckout?: (externalReference: string) => Promise<boolean>;
 }>;
 
-export type MercadoPagoClient = MercadoPagoTransport;
+export type MercadoPagoClient = Required<MercadoPagoTransport>;
+
+/** Statuses in which the money is already charged or may still arrive. */
+const moneyInFlightStatuses: readonly MercadoPagoPaymentStatus[] = [
+  "approved",
+  "authorized",
+  "in_mediation",
+  "in_process",
+  "pending",
+];
+
+/** Mercado Pago wants an explicit offset rather than a trailing `Z`. */
+function mercadoPagoDate(value: Date) {
+  return value.toISOString().replace("Z", "+00:00");
+}
 
 function mercadoPagoErrorKind(status: number): "permanent" | "transient" {
   return status >= 500 ? "transient" : "permanent";
@@ -81,6 +98,16 @@ export function createMercadoPagoClient(
     getPayment: async (paymentId) => {
       try {
         return await transport.getPayment(paymentId);
+      } catch (error) {
+        if (error instanceof MercadoPagoApiError) throw error;
+        throw new MercadoPagoApiError("transient");
+      }
+    },
+    abandonCheckout: async (externalReference) => {
+      // Without the capability nothing is assumed to be safe to release.
+      if (!transport.abandonCheckout) return false;
+      try {
+        return await transport.abandonCheckout(externalReference);
       } catch (error) {
         if (error instanceof MercadoPagoApiError) throw error;
         throw new MercadoPagoApiError("transient");
@@ -125,6 +152,8 @@ export function getMercadoPagoClient(): MercadoPagoClient {
             auto_return: "approved",
             external_reference: input.externalReference,
             expires: true,
+            expiration_date_from: mercadoPagoDate(new Date()),
+            expiration_date_to: mercadoPagoDate(input.expiresAt),
             date_of_expiration: input.expiresAt.toISOString(),
             payment_methods: {
               installments: 1,
@@ -165,6 +194,62 @@ export function getMercadoPagoClient(): MercadoPagoClient {
         status: data.status as MercadoPagoPaymentStatus,
       });
     },
+    abandonCheckout: async (externalReference) => {
+      const headers = {
+        Authorization: `Bearer ${environment.MERCADO_PAGO_ACCESS_TOKEN}`,
+        "Content-Type": "application/json",
+      };
+      const query = `external_reference=${encodeURIComponent(externalReference)}`;
+      // Expire first, look for payments second, so none can slip in between.
+      try {
+        const found = await fetch(
+          `${MERCADO_PAGO_API_BASE_URL}/checkout/preferences/search?${query}`,
+          { headers }
+        );
+        if (!found.ok) {
+          throw new MercadoPagoApiError(mercadoPagoErrorKind(found.status));
+        }
+        const { elements = [] } = (await found.json()) as {
+          elements?: { id: string }[];
+        };
+        for (const { id } of elements) {
+          const expired = await fetch(
+            `${MERCADO_PAGO_API_BASE_URL}/checkout/preferences/${encodeURIComponent(id)}`,
+            {
+              method: "PUT",
+              headers,
+              body: JSON.stringify({
+                expires: true,
+                expiration_date_to: mercadoPagoDate(new Date()),
+              }),
+            }
+          );
+          if (!expired.ok) {
+            throw new MercadoPagoApiError(mercadoPagoErrorKind(expired.status));
+          }
+        }
+      } catch (error) {
+        // The link still dies with the hold; the check below decides.
+        await captureServerException(
+          "mercado_pago_checkout.expiry_failed",
+          error,
+          { externalReference }
+        );
+      }
+      const response = await fetch(
+        `${MERCADO_PAGO_API_BASE_URL}/v1/payments/search?${query}`,
+        { headers }
+      );
+      if (!response.ok) {
+        throw new MercadoPagoApiError(mercadoPagoErrorKind(response.status));
+      }
+      const { results = [] } = (await response.json()) as {
+        results?: { status: MercadoPagoPaymentStatus }[];
+      };
+      return !results.some((payment) =>
+        moneyInFlightStatuses.includes(payment.status)
+      );
+    },
   })!;
 }
 
@@ -189,6 +274,16 @@ export function createMockMercadoPagoClient(
       });
       preferences.push(preference);
       return preference;
+    },
+    abandonCheckout: async (externalReference: string) => {
+      if (overrides.abandonCheckout) {
+        return overrides.abandonCheckout(externalReference);
+      }
+      return ![...paymentsById.values()].some(
+        (payment) =>
+          payment.externalReference === externalReference &&
+          moneyInFlightStatuses.includes(payment.status)
+      );
     },
     getPayment: async (paymentId: string) => {
       if (overrides.getPayment) {

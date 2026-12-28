@@ -21,6 +21,7 @@ import {
   writeStructuredLog,
 } from "@/infrastructure/observability/sentry";
 
+import { checkoutReturnBaseUrl } from "./checkout-return-url";
 import {
   getMockMercadoPagoOnlinePaymentDependencies,
   getProductionMercadoPagoOnlinePaymentDependencies,
@@ -66,13 +67,13 @@ export async function initiatePublicMercadoPagoCheckout(
     const environment = getServerEnvironment();
     const boundary = createDatabaseBoundary();
     const shared = {
-      cancelUrl: `${environment.SITE_URL}/reservar/cancelado`,
+      cancelUrl: `${checkoutReturnBaseUrl(environment.SITE_URL)}/reservar/cancelado`,
       customerEmail: guest.email,
       guestCandidate: candidate,
       holdDurationMinutes: environment.BOOKING_HOLD_DURATION_MINUTES,
       interval,
       rooms,
-      successUrl: `${environment.SITE_URL}/reservar/procesando`,
+      successUrl: `${checkoutReturnBaseUrl(environment.SITE_URL)}/reservar/procesando`,
     } as const;
 
     const result =

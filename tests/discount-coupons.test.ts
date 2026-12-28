@@ -18,6 +18,8 @@ import {
   parseNewCouponInput,
 } from "@/features/coupons/coupon";
 import { createMockCouponLedger } from "@/features/coupons/coupon-repository";
+import { createMockFintocPaymentRepository } from "@/features/payments/fintoc-payment-repository";
+import { releaseAbandonedCheckout } from "@/features/payments/release-abandoned-checkout";
 import {
   createMockGuestRepository,
   createMockHoldRepository,
@@ -222,6 +224,45 @@ describe("coupon lifecycle", () => {
     });
 
     expect(await context.status()).toBe("available");
+  });
+
+  it("frees the room and the coupon when the payment is abandoned", async () => {
+    const context = await setUp({ discountType: "percent", discountValue: 25 });
+    const holdRepository = createMockHoldRepository(context.coupons);
+    const paymentRepository = createMockFintocPaymentRepository();
+    const hold = await createPaymentHold({
+      guestCandidate: { ...GUEST, couponCode: context.coupon.code },
+      guestRepository: context.guestRepository,
+      holdDurationMinutes: 15,
+      holdRepository,
+      interval: createLodgingInterval(day(5), day(7)),
+      roomLockGateway: context.roomLockGateway,
+      rooms: [ROOM],
+    });
+    const payment = await paymentRepository.createPendingPayment({
+      amountClp: hold.totalClp,
+      externalReference: hold.id,
+      holdId: hold.id,
+      id: crypto.randomUUID(),
+      provider: "mercado_pago",
+    });
+    const release = (abandoned: boolean) =>
+      releaseAbandonedCheckout({
+        abandonCheckoutSession: async () => abandoned,
+        holdRepository,
+        paymentId: payment.id,
+        paymentRepository,
+        roomLockGateway: context.roomLockGateway,
+      });
+
+    // Money on its way: nothing is touched.
+    expect(await release(false)).toBe("in_progress");
+    expect(await context.status()).toBe("reserved");
+
+    expect(await release(true)).toBe("released");
+    expect(await context.status()).toBe("available");
+    await context.book(5);
+    expect(await context.status()).toBe("reserved");
   });
 
   it("does not open an online payment for a total of zero", async () => {

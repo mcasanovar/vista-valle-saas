@@ -42,3 +42,14 @@ La página de un cupón disponible SHALL advertir que es de uso único y recomen
 #### Scenario: Cupón disponible
 - **WHEN** alguien abre un cupón disponible
 - **THEN** ve el aviso de no compartir el link
+
+### Requirement: Pago en línea abandonado o rechazado
+El sistema SHALL liberar la habitación y el cupón cuando el pago en línea es rechazado o el huésped vuelve a la página sin pagar, y NO SHALL liberarlos mientras el proveedor informe un pago aprobado o pendiente. Antes de liberar SHALL cerrar el checkout para que no se pueda pagar después. Si el huésped no vuelve, la retención vence sola.
+
+#### Scenario: El huésped vuelve sin pagar
+- **WHEN** vuelve desde Mercado Pago o Fintoc sin un pago aprobado ni pendiente
+- **THEN** la habitación y el cupón quedan disponibles
+
+#### Scenario: Pago en proceso
+- **WHEN** el proveedor informa un pago pendiente o aprobado
+- **THEN** la retención y el cupón se conservan

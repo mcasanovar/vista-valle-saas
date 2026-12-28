@@ -17,3 +17,4 @@
 - [ ] 3.2 Ejecutar `npm run typecheck`, `npm run lint`, la suite unitaria y `npm run build:test` (8 pruebas de disponibilidad y pre-reserva ya fallan en `dev`).
 - [ ] 3.3 Ejecutar `openspec validate --change add-discount-coupons --strict`.
 - [ ] 3.4 Aplicar la migración y probar en la vista previa.
+- [x] 3.5 Liberar habitación y cupón cuando el pago en línea falla o se abandona (webhook, vuelta a la página y botón atrás).

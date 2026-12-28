@@ -135,9 +135,7 @@ export function getAdminLoginRequestLimiter(
   });
 }
 
-const adminLoginLimiterKey = Symbol.for(
-  "vista-valle.admin-login-rate-limiter"
-);
+const adminLoginLimiterKey = Symbol.for("vista-valle.admin-login-rate-limiter");
 
 /** Process-wide singleton, so repeated calls across requests share state. */
 export function getSharedAdminLoginRequestLimiter(): AdminLoginRequestLimiter {
@@ -171,6 +169,21 @@ export function getCouponPageRequestLimiter(): RequestLimiter {
   };
   return (scope[couponPageLimiterKey] ??= createInMemoryRequestLimiter(
     30,
+    60_000
+  ));
+}
+
+const checkoutReleaseLimiterKey = Symbol.for(
+  "vista-valle.checkout-release-rate-limiter"
+);
+
+/** Separate budget: coming back from a payment must not block a new booking. */
+export function getCheckoutReleaseRequestLimiter(): RequestLimiter {
+  const scope = globalThis as typeof globalThis & {
+    [key: symbol]: RequestLimiter | undefined;
+  };
+  return (scope[checkoutReleaseLimiterKey] ??= createInMemoryRequestLimiter(
+    20,
     60_000
   ));
 }

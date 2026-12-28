@@ -47,14 +47,11 @@ export type FintocTransport = Readonly<{
     input: CreateFintocCheckoutSessionInput
   ) => Promise<FintocCheckoutSession>;
   createRefund: (input: CreateFintocRefundInput) => Promise<FintocRefund>;
+  /** Expires the session and reports whether nothing was paid with it. */
+  abandonCheckoutSession?: (sessionId: string) => Promise<boolean>;
 }>;
 
-export type FintocClient = Readonly<{
-  createCheckoutSession: (
-    input: CreateFintocCheckoutSessionInput
-  ) => Promise<FintocCheckoutSession>;
-  createRefund: (input: CreateFintocRefundInput) => Promise<FintocRefund>;
-}>;
+export type FintocClient = Required<FintocTransport>;
 
 /** Typed server-only boundary for Fintoc; production wiring requires an injected transport (see `resend-adapter.ts` for the same pattern). */
 export function createFintocClient(
@@ -73,6 +70,16 @@ export function createFintocClient(
     createRefund: async (input) => {
       try {
         return await transport.createRefund(input);
+      } catch (error) {
+        if (error instanceof FintocApiError) throw error;
+        throw new FintocApiError("transient");
+      }
+    },
+    abandonCheckoutSession: async (sessionId) => {
+      // Without the capability nothing is assumed to be safe to release.
+      if (!transport.abandonCheckoutSession) return false;
+      try {
+        return await transport.abandonCheckoutSession(sessionId);
       } catch (error) {
         if (error instanceof FintocApiError) throw error;
         throw new FintocApiError("transient");
@@ -139,6 +146,22 @@ export function getFintocClient(): FintocClient {
       const data = (await response.json()) as { id: string; status: string };
       return Object.freeze({ id: data.id, status: data.status });
     },
+    abandonCheckoutSession: async (sessionId) => {
+      const url = `${FINTOC_API_BASE_URL}/checkout_sessions/${encodeURIComponent(sessionId)}`;
+      const headers = { Authorization: environment.FINTOC_API_KEY };
+      // Fintoc only expires a session nobody is paying, so success is enough.
+      const expired = await fetch(`${url}/expire`, {
+        method: "POST",
+        headers,
+      });
+      if (expired.ok) return true;
+      const response = await fetch(url, { headers });
+      if (!response.ok) {
+        throw new FintocApiError(fintocErrorKind(response.status));
+      }
+      const data = (await response.json()) as { status: string };
+      return data.status === "expired";
+    },
   })!;
 }
 
@@ -163,6 +186,12 @@ export function createMockFintocClient(
       });
       checkoutSessions.push(session);
       return session;
+    },
+    abandonCheckoutSession: async (sessionId: string) => {
+      if (overrides.abandonCheckoutSession) {
+        return overrides.abandonCheckoutSession(sessionId);
+      }
+      return true;
     },
     createRefund: async (input: CreateFintocRefundInput) => {
       if (overrides.createRefund) {

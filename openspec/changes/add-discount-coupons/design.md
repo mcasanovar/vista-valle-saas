@@ -38,3 +38,6 @@ La reserva crea un pago pendiente de 0 que el administrador registra para usar e
 - **Menos exposición.** La consulta es un POST (el código no queda en registros por la URL), la página no se indexa y las consultas tienen límite por cliente.
 
 Riesgos que quedan: el link es al portador (quien lo reciba reenviado puede usarlo, una vez); alguien con el link puede tomar el cupón con una reserva «pagar al llegar» falsa hasta que se cancele; el límite de intentos es por instancia del servidor.
+
+## Pago en línea que no se completa
+Sin cuentas de huésped, la liberación se apoya en el id aleatorio del pago, que solo conoce el navegador que lo inició. Tres caminos: el aviso de rechazo del proveedor, la página de vuelta (`/reservar/cancelado`) y la pre-reserva (botón atrás). En todos se cierra primero el checkout y se libera solo si no hay dinero cobrado o por llegar. Si nadie vuelve, la retención de 15 minutos vence sola y el link de Mercado Pago vence con ella.
