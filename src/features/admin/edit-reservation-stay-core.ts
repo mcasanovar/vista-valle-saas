@@ -10,6 +10,7 @@ import {
   InvalidLodgingIntervalError,
   RoomLockConflictError,
 } from "@/features/availability";
+import { CouponUnavailableError } from "@/features/coupons/coupon";
 import { createProductionDatabase } from "@/infrastructure/database/client";
 import { createDrizzleNotificationOutboxWriter } from "@/infrastructure/database/notification-outbox-repository";
 import { createDrizzleReservationRepository } from "@/infrastructure/database/reservation-repository";
@@ -128,6 +129,14 @@ export async function editAdminReservationStayWithResult(
       return Object.freeze({
         code: "validation" as const,
         message: "La fecha de salida debe ser posterior a la de llegada.",
+        ok: false as const,
+      });
+    }
+    if (error instanceof CouponUnavailableError) {
+      return Object.freeze({
+        code: "validation" as const,
+        message:
+          "La reserva tiene un cupón que vence antes de la nueva fecha de salida y aún no está pagada.",
         ok: false as const,
       });
     }

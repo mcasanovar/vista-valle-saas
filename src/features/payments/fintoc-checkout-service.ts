@@ -5,6 +5,10 @@ import {
   RoomLockConflictError,
 } from "@/features/availability";
 import { getServerEnvironment } from "@/config/server";
+import {
+  CouponCoversTotalError,
+  CouponUnavailableError,
+} from "@/features/coupons/coupon";
 import { getRoomReadSource, type RoomReadSource } from "@/features/rooms";
 import {
   parseGuestInput,
@@ -92,6 +96,8 @@ export async function initiatePublicFintocCheckout(
     if (error instanceof RoomLockConflictError) throw error;
     if (error instanceof FintocCheckoutUnavailableError) throw error;
     if (error instanceof FintocCheckoutInputError) throw error;
+    if (error instanceof CouponUnavailableError) throw error;
+    if (error instanceof CouponCoversTotalError) throw error;
     await captureServerException("fintoc_checkout.initiation_failed", error);
     throw new FintocCheckoutInputError(
       "Revisa las fechas y datos del huésped antes de continuar."

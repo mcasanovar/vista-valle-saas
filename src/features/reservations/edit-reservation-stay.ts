@@ -9,6 +9,11 @@ import {
   type RoomOccupancyPrice,
 } from "@/features/rooms";
 
+import {
+  CouponUnavailableError,
+  netAfterCouponClp,
+} from "@/features/coupons/coupon";
+
 import { amountDueClp } from "./invoice-amounts";
 import {
   computeMultiRoomReservationPricing,
@@ -397,6 +402,17 @@ export async function editReservationStay<TContext>(
 
   assertRequestedOccupancyFits(requestedRooms, roomRatesById);
 
+  // The coupon's yearly cap: an unpaid stay cannot be moved past it. Once the
+  // payment is registered the discount is settled and stays.
+  if (
+    current.coupon &&
+    !current.coupon.redeemed &&
+    interval.checkOut > current.coupon.expiresOn &&
+    interval.checkOut > current.checkOut
+  ) {
+    throw new CouponUnavailableError("stay_after_expiry");
+  }
+
   const pricing = recalculateReservationStayPricing(
     interval,
     requestedRooms,
@@ -407,7 +423,10 @@ export async function editReservationStay<TContext>(
     manualNightlyPricesOf(current)
   );
   const financialSummary = computeReservationStayEditFinancialSummary(
-    amountDueClp(pricing.totalClp, Boolean(current.invoiceRequest)),
+    amountDueClp(
+      netAfterCouponClp(current.coupon, pricing.totalClp),
+      Boolean(current.invoiceRequest)
+    ),
     approvedPaymentsClp,
     pendingPayment !== null
   );

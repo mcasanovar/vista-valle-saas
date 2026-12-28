@@ -8,6 +8,7 @@ import type {
   ReservationHoldItemRecord,
   ReservationHoldRecord,
 } from "@/features/reservations";
+import { CouponCoversTotalError } from "@/features/coupons/coupon";
 import {
   payments,
   reservationHoldItems,
@@ -15,6 +16,7 @@ import {
 } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
 import type { ProductionRoomLockTransaction } from "./room-lock";
+import { attachCoupon, lockUsableCoupon } from "./coupon-repository";
 
 const holdColumns = {
   checkIn: reservationHolds.checkIn,
@@ -89,6 +91,16 @@ export function createDrizzleHoldRepository(
         throw new Error("Hold requires at least one room item");
       }
 
+      const coupon = input.couponCode
+        ? await lockUsableCoupon(tx, input.couponCode, {
+            checkOut: input.checkOut,
+            netClp: input.totalClp,
+          })
+        : null;
+      // Thrown inside the transaction: no hold and no guest are left behind.
+      if (coupon && coupon.discountClp >= input.totalClp)
+        throw new CouponCoversTotalError();
+
       const [row] = await tx
         .insert(reservationHolds)
         .values({
@@ -96,13 +108,18 @@ export function createDrizzleHoldRepository(
           checkOut: input.checkOut,
           expiresAt: input.expiresAt,
           guestId: input.guestId,
-          totalClp: input.totalClp,
+          totalClp: input.totalClp - (coupon?.discountClp ?? 0),
         })
         .returning(holdColumns);
 
       if (!row) {
         throw new Error("Failed to insert reservation hold: no row returned");
       }
+      if (coupon)
+        await attachCoupon(tx, coupon.id, {
+          discountClp: coupon.discountClp,
+          holdId: row.id,
+        });
 
       const itemRows = await tx
         .insert(reservationHoldItems)

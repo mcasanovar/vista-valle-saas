@@ -8,6 +8,7 @@ const allowedFields = [
   "email",
   "phone",
   "comment",
+  "couponCode",
 ] as const;
 
 /**

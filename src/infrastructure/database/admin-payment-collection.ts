@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 
 import { auditEvents, payments } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
+import { redeemReservationCoupon } from "./coupon-repository";
 
 export class PendingPayAtPropertyPaymentNotFoundError extends Error {
   readonly code = "PENDING_PAY_AT_PROPERTY_PAYMENT_NOT_FOUND" as const;
@@ -70,6 +71,7 @@ export async function collectPayAtPropertyPayment(
     .where(eq(payments.id, pending.id))
     .returning();
   if (!updated) throw new Error("Failed to update pay-at-property payment");
+  await redeemReservationCoupon(db, reservationId);
 
   await db.insert(auditEvents).values({
     action: "payment.collected",
@@ -118,6 +120,8 @@ export async function markPendingPaymentAsPaid(
     .where(eq(payments.id, pending.id))
     .returning();
   if (!updated) throw new Error("Failed to update payment");
+  if (updated.reservationId)
+    await redeemReservationCoupon(db, updated.reservationId);
 
   await db.insert(auditEvents).values({
     action: "payment.collected",

@@ -28,6 +28,7 @@ import { EditReservationNightlyRatesForm } from "@/features/admin/edit-reservati
 import { editAdminReservationOriginAction } from "@/features/admin/edit-reservation-origin-action";
 import { EditReservationOriginForm } from "@/features/admin/edit-reservation-origin-form";
 import { allowsManualNightlyRate } from "@/features/reservations";
+import { discountWithinTotalClp } from "@/features/coupons/coupon";
 import { requireAdministrator } from "@/infrastructure/auth/authorization";
 
 export const dynamic = "force-dynamic";
@@ -123,6 +124,10 @@ export default async function ReservationDetail({
     approvedPaymentsClp -
       (invoiceAmounts?.totalClp ?? reservation.totalClp),
     0
+  );
+  const couponDiscountClp = discountWithinTotalClp(
+    reservation.items,
+    reservation.totalClp
   );
   // Two separate questions that used to share one condition. Whether the
   // reservation admits a hand-set nightly value now includes `whatsapp`;
@@ -243,6 +248,12 @@ export default async function ReservationDetail({
             </li>
           ))}
         </ul>
+        {couponDiscountClp > 0 ? (
+          <p className="mt-3 flex items-center justify-between text-sm text-muted-foreground">
+            <span>Descuento de cupón</span>
+            <span>-{currency.format(couponDiscountClp)}</span>
+          </p>
+        ) : null}
         <p className="mt-3 flex items-center justify-between text-lg font-bold">
           <span>{invoiceAmounts ? "Total neto" : "Total"}</span>
           <span>{currency.format(reservation.totalClp)}</span>

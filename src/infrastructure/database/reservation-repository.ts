@@ -3,6 +3,10 @@ import "server-only";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 
 import { nights as calculateNights } from "@/features/availability";
+import {
+  netAfterCouponClp,
+  type AppliedCoupon,
+} from "@/features/coupons/coupon";
 import type {
   ApprovedPayNowPayment,
   PayAtPropertyPayment,
@@ -23,11 +27,21 @@ import {
   reservations,
 } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
+import {
+  attachCoupon,
+  findAppliedCoupon,
+  findCouponByHold,
+  lockUsableCoupon,
+  redeemHoldCoupon,
+  releaseReservationCoupon,
+  setCouponDiscount,
+} from "./coupon-repository";
 import type { ProductionRoomLockTransaction } from "./room-lock";
 
 function toReservationRecord(
   row: typeof reservations.$inferSelect,
-  items: readonly (typeof reservationItems.$inferSelect)[] = []
+  items: readonly (typeof reservationItems.$inferSelect)[] = [],
+  coupon?: AppliedCoupon
 ): ReservationRecord {
   // This adapter only creates WEBSITE/PAY_AT_PROPERTY reservations. The
   // schema intentionally supports other values for later admin/provider work.
@@ -48,6 +62,7 @@ function toReservationRecord(
   if (!first) throw new Error("Reservation has no room items");
   return Object.freeze({
     ...row,
+    coupon,
     guestComment: row.guestComment ?? undefined,
     invoiceRequest: row.invoiceRequested
       ? Object.freeze({
@@ -79,6 +94,18 @@ export function createDrizzleReservationRepository(
 ): ReservationRepository<ProductionRoomLockTransaction> {
   return Object.freeze({
     createConfirmedPayAtPropertyReservation: async (tx, input) => {
+      const itemsTotalClp = input.items.reduce(
+        (total, item) => total + item.totalClp,
+        0
+      );
+      // Locked before the insert so the reservation is written with the
+      // discounted total and no other booking can take the coupon meanwhile.
+      const coupon = input.couponCode
+        ? await lockUsableCoupon(tx, input.couponCode, {
+            checkOut: input.checkOut,
+            netClp: itemsTotalClp,
+          })
+        : null;
       const [reservationRow] = await tx
         .insert(reservations)
         .values({
@@ -96,16 +123,18 @@ export function createDrizzleReservationRepository(
           paymentMode: "pay_at_property",
           publicId: input.publicId,
           status: "confirmed",
-          totalClp: input.items.reduce(
-            (total, item) => total + item.totalClp,
-            0
-          ),
+          totalClp: itemsTotalClp - (coupon?.discountClp ?? 0),
           externalPlatform: input.externalPlatform,
           externalRef: input.externalRef,
         })
         .returning();
       if (!reservationRow)
         throw new Error("Failed to insert reservation: no row returned");
+      if (coupon)
+        await attachCoupon(tx, coupon.id, {
+          discountClp: coupon.discountClp,
+          reservationId: reservationRow.id,
+        });
 
       const itemRows = await tx
         .insert(reservationItems)
@@ -174,10 +203,14 @@ export function createDrizzleReservationRepository(
       if (input.items.length === 0) {
         throw new Error("Reservation requires room items");
       }
-      const totalClp = input.items.reduce(
-        (total, item) => total + item.totalClp,
-        0
-      );
+      // The discount was frozen when the checkout opened: it is what the
+      // guest has already paid.
+      const coupon = input.holdId
+        ? await findCouponByHold(tx, input.holdId)
+        : null;
+      const totalClp =
+        input.items.reduce((total, item) => total + item.totalClp, 0) -
+        (coupon?.discountClp ?? 0);
       const [reservationRow] = await tx
         .insert(reservations)
         .values({
@@ -193,6 +226,8 @@ export function createDrizzleReservationRepository(
         .returning();
       if (!reservationRow)
         throw new Error("Failed to insert reservation: no row returned");
+      if (coupon)
+        await redeemHoldCoupon(tx, coupon.id, reservationRow.id);
 
       const itemRows = await tx
         .insert(reservationItems)
@@ -252,7 +287,11 @@ export function createDrizzleReservationRepository(
         .select()
         .from(reservationItems)
         .where(eq(reservationItems.reservationId, row.id));
-      return toReservationRecord(row, itemRows);
+      return toReservationRecord(
+        row,
+        itemRows,
+        await findAppliedCoupon(db, row.id)
+      );
     },
     getApprovedPaymentsTotalClp: async (reservationId) => {
       const [row] = await db
@@ -293,10 +332,18 @@ export function createDrizzleReservationRepository(
         .from(reservationItems)
         .where(eq(reservationItems.reservationId, input.reservationId));
 
-      const totalClp = input.items.reduce(
+      const coupon = await findAppliedCoupon(tx, input.reservationId);
+      const itemsTotalClp = input.items.reduce(
         (total, item) => total + item.totalClp,
         0
       );
+      const totalClp = netAfterCouponClp(coupon, itemsTotalClp);
+      if (coupon)
+        await setCouponDiscount(
+          tx,
+          input.reservationId,
+          itemsTotalClp - totalClp
+        );
       const [updated] = await tx
         .update(reservations)
         .set({
@@ -484,6 +531,7 @@ export function createDrizzleReservationRepository(
       // asociado". The prior status is kept in each payment's own audit
       // event, not in the reservation's.
       if (transition.to === "cancelled" || transition.to === "no_show") {
+        await releaseReservationCoupon(tx, updated.id);
         const paymentsToCancel = await tx
           .select()
           .from(payments)
@@ -593,10 +641,18 @@ export function createDrizzleReservationRepository(
       // The room set and the interval never move here, so every requested
       // line updates an existing row: no diff, no insert, no delete, and no
       // occupancy change (design.md decision 3).
-      const totalClp = input.items.reduce(
+      const coupon = await findAppliedCoupon(tx, input.reservationId);
+      const itemsTotalClp = input.items.reduce(
         (total, item) => total + item.totalClp,
         0
       );
+      const totalClp = netAfterCouponClp(coupon, itemsTotalClp);
+      if (coupon)
+        await setCouponDiscount(
+          tx,
+          input.reservationId,
+          itemsTotalClp - totalClp
+        );
       // `origin` is present only for an origin correction that drops hand-set
       // values; writing it here is what makes the relabel and the reprice one
       // atomic operation. `external_platform`/`external_ref` only survive while

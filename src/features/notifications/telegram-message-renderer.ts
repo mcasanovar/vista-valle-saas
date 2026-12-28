@@ -1,6 +1,7 @@
 import "server-only";
 
 import { LODGING_TIME_ZONE } from "@/features/availability";
+import { discountWithinTotalClp } from "@/features/coupons/coupon";
 import type { ReservationOrigin } from "@/features/reservations";
 
 import {
@@ -82,6 +83,7 @@ export function renderNewReservationTelegramMessage(
   data: NewReservationTelegramData
 ) {
   const origin = data.origin === "website" ? "sitio web" : data.origin;
+  const couponDiscountClp = discountWithinTotalClp(data.items, data.totalClp);
 
   return [
     `Nueva reserva confirmada (${origin})`,
@@ -93,6 +95,9 @@ export function renderNewReservationTelegramMessage(
     ...(data.guestEmail ? [`Correo: ${data.guestEmail}`] : []),
     "Habitaciones:",
     ...data.items.map(roomLine),
+    ...(couponDiscountClp > 0
+      ? [`Descuento cupón: -${formatClp(couponDiscountClp)}`]
+      : []),
     ...(data.invoiceVatClp === undefined
       ? [`Total: ${formatClp(data.totalClp)}`]
       : [

@@ -1,3 +1,4 @@
+import { netAfterCouponClp } from "@/features/coupons/coupon";
 import type { LodgingInterval, RoomLockGateway } from "@/features/availability";
 import { createLodgingInterval } from "@/features/availability";
 import type { RoomOccupancyPrice } from "@/features/rooms";
@@ -240,7 +241,10 @@ export async function editReservationNightlyRates<TContext>(
   );
 
   const financialSummary = reconcileNightlyRatePayments(
-    amountDueClp(pricing.totalClp, Boolean(current.invoiceRequest)),
+    amountDueClp(
+      netAfterCouponClp(current.coupon, pricing.totalClp),
+      Boolean(current.invoiceRequest)
+    ),
     approvedPaymentsClp,
     pendingPayment !== null,
     current.status

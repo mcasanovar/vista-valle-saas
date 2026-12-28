@@ -3,6 +3,16 @@ import {
   type MockRoomLockOperationContext,
 } from "@/features/availability";
 
+import {
+  netAfterCouponClp,
+  type AppliedCoupon,
+} from "@/features/coupons/coupon";
+import {
+  createMockCouponLedger,
+  getCanonicalMockCouponLedger,
+  type MockCouponLedger,
+} from "@/features/coupons/coupon-repository";
+
 import { amountDueClp } from "./invoice-amounts";
 import type { ReservationItemPricingResult } from "./pricing";
 
@@ -58,6 +68,8 @@ export type ReservationRecord = Readonly<{
   chargesClp: number;
   checkIn: string;
   checkOut: string;
+  /** Discount coupon this reservation holds; `totalClp` already includes it. */
+  coupon?: AppliedCoupon;
   createdAt: Date;
   guestComment?: string;
   guestCount: number;
@@ -109,6 +121,8 @@ export type CreateConfirmedPayAtPropertyReservationInput = Readonly<{
   actorUserId?: string;
   checkIn: string;
   checkOut: string;
+  /** Normalized code; the adapter locks, validates and takes the coupon. */
+  couponCode?: string;
   guestComment?: string;
   guestCount: number;
   guestId: string;
@@ -146,6 +160,8 @@ export type CreateConfirmedPayNowReservationInput = Readonly<{
   guestCount: number;
   guestId: string;
   items: readonly ReservationItemPricingResult[];
+  /** The hold being confirmed, which may carry a coupon. */
+  holdId?: string;
   paymentExternalReference: string;
   paymentId: string;
   /** e.g. `"fintoc"` or `"mercado_pago"`. */
@@ -404,7 +420,8 @@ function assertConfirmedTransition(
 
 /** In-memory transactional double used only by the explicit mock context. */
 export function createMockReservationRepository(
-  storage: MockReservationStorage = createReservationStorage()
+  storage: MockReservationStorage = createReservationStorage(),
+  coupons: MockCouponLedger = createMockCouponLedger()
 ): ReservationRepository<MockRoomLockOperationContext> {
   /**
    * Applies a reconciled payment action to the in-memory rows. Shared by the
@@ -496,16 +513,29 @@ export function createMockReservationRepository(
       if (items.length === 0)
         throw new Error("Reservation requires room items");
       const firstItem = items[0]!;
+      const reservationId = crypto.randomUUID();
+      const itemsTotalClp = items.reduce(
+        (total, item) => total + item.subtotalClp,
+        0
+      );
+      const couponDiscountClp = input.couponCode
+        ? coupons.claim(
+            input.couponCode,
+            { checkOut: input.checkOut, netClp: itemsTotalClp },
+            { reservationId }
+          )
+        : 0;
       const reservation: ReservationRecord = Object.freeze({
         chargesClp: firstItem.chargesClp,
         checkIn: input.checkIn,
         checkOut: input.checkOut,
+        coupon: coupons.findApplied(reservationId),
         createdAt,
         guestComment: input.guestComment,
         guestCount: input.guestCount,
         guestId: input.guestId,
         invoiceRequest: input.invoiceRequest,
-        id: crypto.randomUUID(),
+        id: reservationId,
         nightlyPriceClp: firstItem.nightlyPriceClp,
         items,
         origin: input.origin ?? "website",
@@ -513,7 +543,7 @@ export function createMockReservationRepository(
         publicId: input.publicId,
         roomId: firstItem.roomId,
         status: "confirmed",
-        totalClp: items.reduce((total, item) => total + item.subtotalClp, 0),
+        totalClp: itemsTotalClp - couponDiscountClp,
         updatedAt: createdAt,
         externalPlatform: input.externalPlatform,
         externalRef: input.externalRef,
@@ -571,14 +601,19 @@ export function createMockReservationRepository(
         )
       );
       const firstItem = items[0]!;
+      const reservationId = crypto.randomUUID();
+      if (input.holdId)
+        coupons.moveHoldToReservation(input.holdId, reservationId);
+      const coupon = coupons.findApplied(reservationId);
       const reservation: ReservationRecord = Object.freeze({
         chargesClp: firstItem.chargesClp,
         checkIn: input.checkIn,
         checkOut: input.checkOut,
+        coupon,
         createdAt,
         guestCount: input.guestCount,
         guestId: input.guestId,
-        id: crypto.randomUUID(),
+        id: reservationId,
         nightlyPriceClp: firstItem.nightlyPriceClp,
         items,
         origin: "website",
@@ -586,7 +621,10 @@ export function createMockReservationRepository(
         publicId: input.publicId,
         roomId: firstItem.roomId,
         status: "confirmed",
-        totalClp: items.reduce((total, item) => total + item.subtotalClp, 0),
+        totalClp: netAfterCouponClp(
+          coupon,
+          items.reduce((total, item) => total + item.subtotalClp, 0)
+        ),
         updatedAt: createdAt,
       });
       const payment: ApprovedPayNowPayment = Object.freeze({
@@ -613,8 +651,14 @@ export function createMockReservationRepository(
         });
       return Object.freeze({ payment, reservation });
     },
-    getReservationById: (id) =>
-      Promise.resolve(storage.reservationsById.get(id) ?? null),
+    getReservationById: (id) => {
+      const stored = storage.reservationsById.get(id);
+      return Promise.resolve(
+        stored
+          ? Object.freeze({ ...stored, coupon: coupons.findApplied(id) })
+          : null
+      );
+    },
     listReservations: () =>
       Promise.resolve(Object.freeze([...storage.reservationsById.values()])),
     getPendingPayAtPropertyPaymentByReservationId: (reservationId) =>
@@ -651,6 +695,7 @@ export function createMockReservationRepository(
         approved,
         ...payments.slice(index + 1),
       ]);
+      coupons.redeemForReservation(reservationId);
       return approved;
     },
     restorePendingPayAtPropertyPayment: async (reservationId) => {
@@ -674,6 +719,7 @@ export function createMockReservationRepository(
       storage.reservationsById.delete(created.reservation.id);
       storage.paymentsByReservationId.delete(created.reservation.id);
       storage.publicIds.delete(created.reservation.publicId);
+      coupons.releaseForReservation(created.reservation.id);
       for (const item of created.reservation.items)
         context.removeOccupancy(
           "reservation",
@@ -699,6 +745,7 @@ export function createMockReservationRepository(
       // Mirrors the Drizzle adapter's cancellation/no_show branch (no audit
       // trail here - this in-memory double keeps none, see line 656 below).
       if (transition.to === "cancelled" || transition.to === "no_show") {
+        coupons.releaseForReservation(updated.id);
         const payAtPropertyPayments =
           storage.paymentsByReservationId.get(updated.id) ?? [];
         storage.paymentsByReservationId.set(
@@ -755,7 +802,10 @@ export function createMockReservationRepository(
         items,
         nightlyPriceClp: firstItem.nightlyPriceClp,
         roomId: firstItem.roomId,
-        totalClp: items.reduce((total, item) => total + item.subtotalClp, 0),
+        totalClp: netAfterCouponClp(
+          coupons.findApplied(input.reservationId),
+          items.reduce((total, item) => total + item.subtotalClp, 0)
+        ),
         updatedAt: new Date(),
       });
       storage.reservationsById.set(updated.id, updated);
@@ -821,7 +871,10 @@ export function createMockReservationRepository(
             ? current.externalRef
             : undefined,
         roomId: firstItem.roomId,
-        totalClp: items.reduce((total, item) => total + item.subtotalClp, 0),
+        totalClp: netAfterCouponClp(
+          coupons.findApplied(input.reservationId),
+          items.reduce((total, item) => total + item.subtotalClp, 0)
+        ),
         updatedAt: new Date(),
       });
       storage.reservationsById.set(updated.id, updated);
@@ -885,7 +938,10 @@ export function createMockReservationRepository(
 
 /** Shared only by the explicit mock composition across Route Handler/page bundles. */
 export function createCanonicalMockReservationRepository() {
-  return createMockReservationRepository(getCanonicalReservationStorage());
+  return createMockReservationRepository(
+    getCanonicalReservationStorage(),
+    getCanonicalMockCouponLedger()
+  );
 }
 
 export { assertConfirmedTransition, paymentReference };

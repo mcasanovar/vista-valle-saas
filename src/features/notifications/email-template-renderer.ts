@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getServerEnvironment } from "@/config/server";
+import { discountWithinTotalClp } from "@/features/coupons/coupon";
 import type { ReservationOrigin } from "@/features/reservations";
 
 import type { PayAtPropertyConfirmationEmailData } from "./email-templates";
@@ -66,6 +67,18 @@ function reservationStaySummary(
 }
 
 /** Net total and IVA, above the total of a reservation that requires an invoice. */
+/** Explains why the total is lower than the rooms add up to. */
+function couponDiscountLine(
+  data: Readonly<{
+    items?: readonly Readonly<{ subtotalClp: number }>[];
+    totalClp: number;
+  }>
+) {
+  const discountClp = discountWithinTotalClp(data.items, data.totalClp);
+  if (discountClp === 0) return "";
+  return `<span style="font:14px Arial,sans-serif">Descuento cupón: -${escapeHtml(formatClp(discountClp))}</span><br />`;
+}
+
 function invoiceVatLines(
   data: Readonly<{ invoiceVatClp?: number; totalClp: number }>
 ) {
@@ -93,7 +106,7 @@ function reservationRooms(
         }</td><td style="padding:12px;border-bottom:1px solid #e7dfd5;text-align:right;font:14px Arial,sans-serif">${escapeHtml(formatClp(item.subtotalClp))}</td></tr>`
     )
     .join("");
-  return `<tr><td style="padding:8px 24px 16px"><table width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><caption style="padding:0 0 10px;text-align:left;font:700 18px Georgia,serif;color:#211c18">Habitaciones</caption><thead><tr><th scope="col" style="padding:10px 12px;background:#211c18;color:#ffffff;text-align:left;font:12px Arial,sans-serif">Habitación</th><th scope="col" style="padding:10px 12px;background:#211c18;color:#ffffff;text-align:right;font:12px Arial,sans-serif">Subtotal</th></tr></thead><tbody>${rows}</tbody></table></td></tr><tr><td style="padding:0 24px 24px;text-align:right;color:#211c18">${invoiceVatLines(data)}<span style="font:700 14px Arial,sans-serif">${data.invoiceVatClp === undefined ? "Total" : "Total con factura"}</span><br /><strong style="font:700 24px Georgia,serif;color:#9a6b22">${escapeHtml(formatClp(data.totalClp + (data.invoiceVatClp ?? 0)))}</strong></td></tr>`;
+  return `<tr><td style="padding:8px 24px 16px"><table width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><caption style="padding:0 0 10px;text-align:left;font:700 18px Georgia,serif;color:#211c18">Habitaciones</caption><thead><tr><th scope="col" style="padding:10px 12px;background:#211c18;color:#ffffff;text-align:left;font:12px Arial,sans-serif">Habitación</th><th scope="col" style="padding:10px 12px;background:#211c18;color:#ffffff;text-align:right;font:12px Arial,sans-serif">Subtotal</th></tr></thead><tbody>${rows}</tbody></table></td></tr><tr><td style="padding:0 24px 24px;text-align:right;color:#211c18">${couponDiscountLine(data)}${invoiceVatLines(data)}<span style="font:700 14px Arial,sans-serif">${data.invoiceVatClp === undefined ? "Total" : "Total con factura"}</span><br /><strong style="font:700 24px Georgia,serif;color:#9a6b22">${escapeHtml(formatClp(data.totalClp + (data.invoiceVatClp ?? 0)))}</strong></td></tr>`;
 }
 
 function paragraph(content: string) {

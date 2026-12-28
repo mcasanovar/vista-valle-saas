@@ -21,12 +21,12 @@ describe("initial PostgreSQL migration", () => {
       )
     ).join("\n");
 
-    expect(migration.match(/CREATE TABLE/g) ?? []).toHaveLength(27);
+    expect(migration.match(/CREATE TABLE/g) ?? []).toHaveLength(28);
     expect(migration).toContain(
       'FOREIGN KEY ("assistant_interaction_id") REFERENCES "public"."assistant_interactions"("id")'
     );
     expect(migration).toContain('CONSTRAINT "reservations_interval_valid"');
-    expect(migration).toContain('CONSTRAINT "payments_amount_positive"');
+    expect(migration).toContain('CONSTRAINT "payments_amount_non_negative"');
     expect(migration).toContain('CONSTRAINT "rooms_active_complete"');
     expect(migration).toContain('"check_in" date NOT NULL');
     expect(migration).toContain(

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { clearStoredCouponCode } from "@/features/coupons/stored-coupon";
 import { Button, Feedback } from "@/presentation/atoms";
 import {
   publicApiResponseError,
@@ -35,20 +36,23 @@ export function BookingConfirmationController({
   payAtPropertyEnabled = true,
   payOnlineEnabled = true,
   payByCardEnabled = true,
+  couponCoversTotal = false,
 }: Readonly<{
   bookingEnabled: boolean;
   payAtPropertyEnabled?: boolean;
   payOnlineEnabled?: boolean;
   payByCardEnabled?: boolean;
+  /** Nothing to charge online: only paying on arrival can confirm it. */
+  couponCoversTotal?: boolean;
 }>) {
   const router = useRouter();
   const idempotencyKeyRef = useRef<string | undefined>(undefined);
   const [error, setError] = useState<string>();
   const [pendingMode, setPendingMode] = useState<PaymentSelection>();
   const showPayAtProperty = payAtPropertyEnabled;
-  const showFintoc = payOnlineEnabled;
-  const showMercadoPago = payByCardEnabled;
-  const [selectedMode, setSelectedMode] = useState<PaymentSelection | undefined>(
+  const showFintoc = payOnlineEnabled && !couponCoversTotal;
+  const showMercadoPago = payByCardEnabled && !couponCoversTotal;
+  const [chosenMode, setSelectedMode] = useState<PaymentSelection | undefined>(
     showPayAtProperty
       ? "pay_at_property"
       : showFintoc
@@ -57,6 +61,12 @@ export function BookingConfirmationController({
           ? "mercado_pago"
           : undefined
   );
+  const selectedMode =
+    couponCoversTotal && chosenMode !== "pay_at_property"
+      ? showPayAtProperty
+        ? "pay_at_property"
+        : undefined
+      : chosenMode;
 
   const confirmPayAtProperty = async () => {
     setPendingMode("pay_at_property");
@@ -87,6 +97,7 @@ export function BookingConfirmationController({
         );
       }
       clearSessionRoomSelection();
+      clearStoredCouponCode();
       router.push(`/reserva/${encodeURIComponent(body.publicId)}`);
     } catch (cause) {
       setError(
@@ -122,6 +133,7 @@ export function BookingConfirmationController({
         );
       }
       clearSessionRoomSelection();
+      clearStoredCouponCode();
       window.location.href = body.redirectUrl;
     } catch (cause) {
       setError(

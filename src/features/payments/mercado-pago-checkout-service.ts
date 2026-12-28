@@ -5,6 +5,10 @@ import {
   RoomLockConflictError,
 } from "@/features/availability";
 import { getServerEnvironment } from "@/config/server";
+import {
+  CouponCoversTotalError,
+  CouponUnavailableError,
+} from "@/features/coupons/coupon";
 import { getRoomReadSource, type RoomReadSource } from "@/features/rooms";
 import {
   parseGuestInput,
@@ -90,6 +94,8 @@ export async function initiatePublicMercadoPagoCheckout(
     if (error instanceof RoomLockConflictError) throw error;
     if (error instanceof MercadoPagoCheckoutUnavailableError) throw error;
     if (error instanceof MercadoPagoCheckoutInputError) throw error;
+    if (error instanceof CouponUnavailableError) throw error;
+    if (error instanceof CouponCoversTotalError) throw error;
     await captureServerException(
       "mercado_pago_checkout.initiation_failed",
       error

@@ -1,4 +1,8 @@
 import { RoomLockConflictError } from "@/features/availability";
+import {
+  CouponCoversTotalError,
+  CouponUnavailableError,
+} from "@/features/coupons/coupon";
 import { publicOnlineCheckoutCandidate } from "@/features/reservations";
 import { isBookingAcceptanceEnabled } from "@/features/reservations/confirm-pay-at-property";
 import {
@@ -73,6 +77,12 @@ export async function POST(request: Request) {
         { message: "La habitación ya no está disponible para esas fechas." },
         { status: 409 }
       );
+    }
+    if (
+      error instanceof CouponUnavailableError ||
+      error instanceof CouponCoversTotalError
+    ) {
+      return Response.json({ message: error.message }, { status: 400 });
     }
     if (error instanceof FintocCheckoutInputError) {
       return Response.json({ message: error.message }, { status: 400 });

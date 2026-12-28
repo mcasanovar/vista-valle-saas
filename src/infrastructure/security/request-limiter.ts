@@ -146,3 +146,18 @@ export function getSharedAdminLoginRequestLimiter(): AdminLoginRequestLimiter {
   };
   return (scope[adminLoginLimiterKey] ??= getAdminLoginRequestLimiter());
 }
+
+const couponPreviewLimiterKey = Symbol.for(
+  "vista-valle.coupon-preview-rate-limiter"
+);
+
+/** Separate budget: trying coupon codes must not eat into booking attempts. */
+export function getCouponPreviewRequestLimiter(): RequestLimiter {
+  const scope = globalThis as typeof globalThis & {
+    [key: symbol]: RequestLimiter | undefined;
+  };
+  return (scope[couponPreviewLimiterKey] ??= createInMemoryRequestLimiter(
+    15,
+    60_000
+  ));
+}
