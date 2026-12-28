@@ -28,21 +28,23 @@ export async function releaseAbandonedCheckout<TContext>(
   const { holdRepository, paymentRepository, roomLockGateway } = params;
   const payment = await paymentRepository.getPaymentById(params.paymentId);
   if (!payment) return "not_found";
-  // The webhook already released it.
-  if (payment.status === "rejected" || payment.status === "cancelled")
-    return "released";
-  if (payment.status !== "pending") return "in_progress";
-
-  const abandoned = await params.abandonCheckoutSession(
-    payment.provider,
-    payment.externalReference
-  );
-  if (!abandoned) return "in_progress";
+  // Already failed: the hold is still let go below, in case that step did not
+  // finish the first time.
+  const failed =
+    payment.status === "rejected" || payment.status === "cancelled";
+  if (!failed) {
+    if (payment.status !== "pending") return "in_progress";
+    const abandoned = await params.abandonCheckoutSession(
+      payment.provider,
+      payment.externalReference
+    );
+    if (!abandoned) return "in_progress";
+  }
 
   const hold = payment.holdId
     ? await holdRepository.getHoldById(payment.holdId)
     : null;
-  await paymentRepository.markFailed(payment, "cancelled");
+  if (!failed) await paymentRepository.markFailed(payment, "cancelled");
   if (hold) {
     await releaseFailedPayNowHold({ hold, holdRepository, roomLockGateway });
   }

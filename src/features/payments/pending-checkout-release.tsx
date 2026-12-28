@@ -9,12 +9,14 @@ import {
 } from "./pending-checkout";
 
 /**
- * On the pre-booking page: releases the checkout this tab came back from and
+ * On any page of the site: releases the checkout this tab came back from and
  * reloads, so the room and the coupon show as free again.
  */
 export function PendingCheckoutRelease() {
   useEffect(() => {
     const release = async () => {
+      // The payment's own return pages handle themselves.
+      if (/^\/reservar?\//.test(window.location.pathname)) return;
       const pending = readPendingCheckout();
       if (!pending) return;
       try {

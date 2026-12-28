@@ -153,6 +153,17 @@ export async function findCouponByHold(
   return row ?? null;
 }
 
+/** An abandoned or failed online checkout gives its coupon back. */
+export async function detachCouponFromHold(
+  tx: ProductionDatabaseTransaction,
+  holdId: string
+) {
+  await tx
+    .update(coupons)
+    .set({ discountClp: null, holdId: null, updatedAt: new Date() })
+    .where(eq(coupons.holdId, holdId));
+}
+
 /** An approved online payment confirms the reservation and uses the coupon. */
 export async function redeemHoldCoupon(
   tx: ProductionDatabaseTransaction,

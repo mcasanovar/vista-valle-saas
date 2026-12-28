@@ -1,6 +1,6 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import type {
   CreateHoldInput,
@@ -16,7 +16,11 @@ import {
 } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
 import type { ProductionRoomLockTransaction } from "./room-lock";
-import { attachCoupon, lockUsableCoupon } from "./coupon-repository";
+import {
+  attachCoupon,
+  detachCouponFromHold,
+  lockUsableCoupon,
+} from "./coupon-repository";
 
 const holdColumns = {
   checkIn: reservationHolds.checkIn,
@@ -138,9 +142,7 @@ export function createDrizzleHoldRepository(
 
       return Object.freeze({
         ...row,
-        items: Object.freeze(
-          itemRows.map((itemRow) => Object.freeze(itemRow))
-        ),
+        items: Object.freeze(itemRows.map((itemRow) => Object.freeze(itemRow))),
       });
     },
     getHoldById: async (id: string): Promise<ReservationHoldRecord | null> => {
@@ -158,19 +160,31 @@ export function createDrizzleHoldRepository(
       tx: ProductionRoomLockTransaction,
       hold: ReservationHoldRecord
     ): Promise<void> => {
-      // Payments reference their originating hold (`payments.hold_id`,
-      // `onDelete: "restrict"`) until they either get confirmed onto a
-      // reservation or fail; clear that reference first so this delete
-      // never hits `payments_hold_id_reservation_holds_id_fk` regardless of
-      // which caller (confirmed or failed payment) is releasing the hold.
-      // `reservation_hold_items` cascades automatically.
+      // A payment that never became a reservation must keep pointing at its
+      // hold (`payments_reference_target`), so such a hold cannot be deleted:
+      // it is expired instead, which frees the rooms, and its coupon is let go.
+      const [unpaid] = await tx
+        .select({ id: payments.id })
+        .from(payments)
+        .where(
+          and(eq(payments.holdId, hold.id), isNull(payments.reservationId))
+        )
+        .limit(1);
+      if (unpaid) {
+        await tx
+          .update(reservationHolds)
+          .set({ expiresAt: new Date() })
+          .where(eq(reservationHolds.id, hold.id));
+        await detachCouponFromHold(tx, hold.id);
+        return;
+      }
+      // A confirmed payment points at its reservation by now, so it can drop
+      // the hold. `reservation_hold_items` cascades automatically.
       await tx
         .update(payments)
         .set({ holdId: null })
         .where(eq(payments.holdId, hold.id));
-      await tx
-        .delete(reservationHolds)
-        .where(eq(reservationHolds.id, hold.id));
+      await tx.delete(reservationHolds).where(eq(reservationHolds.id, hold.id));
     },
   });
 }
