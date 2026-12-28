@@ -206,6 +206,10 @@ export function CouponTicket({
                       </li>
                       <li>Sirve una sola vez.</li>
                       <li>
+                        Te recomendamos no compartir el enlace con otras
+                        personas.
+                      </li>
+                      <li>
                         Tu estadía tiene que terminar a más tardar el {expiry}.
                       </li>
                       <li>
@@ -262,6 +266,13 @@ export function CouponTicket({
       {statusNotices[status] ? (
         <p role="status" className={styles.notice}>
           {statusNotices[status]}
+        </p>
+      ) : null}
+
+      {available ? (
+        <p className={styles.warning}>
+          Este cupón es de uso único. Te recomendamos no compartir el enlace, ya
+          que otra persona podría utilizarlo antes que tú.
         </p>
       ) : null}
 

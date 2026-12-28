@@ -1,7 +1,11 @@
 import "server-only";
 
 import { LODGING_TIME_ZONE } from "@/features/availability";
-import { discountWithinTotalClp } from "@/features/coupons/coupon";
+import {
+  couponSummaryLine,
+  discountWithinTotalClp,
+  type AppliedCoupon,
+} from "@/features/coupons/coupon";
 import type { ReservationOrigin } from "@/features/reservations";
 
 import {
@@ -40,8 +44,10 @@ export type NewReservationTelegramData = Readonly<{
   nights: number;
   origin: ReservationOrigin;
   publicId: string;
-  /** Net total. */
+  /** Net total, coupon already discounted. */
   totalClp: number;
+  /** Present when the reservation was booked with a discount coupon. */
+  coupon?: AppliedCoupon;
   /** Present only when the reservation requires an invoice. */
   invoiceVatClp?: number;
 }>;
@@ -95,9 +101,12 @@ export function renderNewReservationTelegramMessage(
     ...(data.guestEmail ? [`Correo: ${data.guestEmail}`] : []),
     "Habitaciones:",
     ...data.items.map(roomLine),
-    ...(couponDiscountClp > 0
-      ? [`Descuento cupón: -${formatClp(couponDiscountClp)}`]
-      : []),
+    ...(data.coupon
+      ? [
+          `CON CUPÓN: ${couponSummaryLine(data.coupon, couponDiscountClp, formatClp)}`,
+          `Total sin cupón: ${formatClp(data.totalClp + couponDiscountClp)}`,
+        ]
+      : ["Cupón: sin cupón"]),
     ...(data.invoiceVatClp === undefined
       ? [`Total: ${formatClp(data.totalClp)}`]
       : [

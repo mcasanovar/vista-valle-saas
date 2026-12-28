@@ -9,6 +9,7 @@
 - [x] 2.1 Sección «Cupones» del panel.
 - [x] 2.2 Página del cupón e imagen de vista previa.
 - [x] 2.3 Campo de cupón en la pre-reserva, confirmación, detalle administrativo, correos y Telegram.
+- [x] 2.4 Cupón visible en la lista, el detalle y el resumen del panel, con historial en `reservation_coupons`.
 
 ## 3. Verificación
 

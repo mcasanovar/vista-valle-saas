@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 
 import {
   couponDateLabel,
@@ -7,9 +9,8 @@ import {
   couponStatus,
   couponToday,
   maxCouponExpiry,
-  normalizeCouponCode,
 } from "@/features/coupons/coupon";
-import { getCouponRepository } from "@/features/coupons/source";
+import { findPublicCoupon } from "@/features/coupons/public-lookup";
 import { CouponTicket } from "@/presentation/organisms/coupon-ticket";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ type Props = Readonly<{ params: Promise<{ code: string }> }>;
  */
 function sampleCoupon() {
   return {
-    code: "VV-DEMO-CUPN",
+    code: "VV-DEMO-CUPN-DEMO",
     discountType: "percent" as const,
     discountValue: 20,
     expiresOn: maxCouponExpiry(couponToday()),
@@ -34,16 +35,15 @@ function sampleCoupon() {
   };
 }
 
-async function findCoupon(params: Props["params"]) {
-  const requested = (await params).code;
+/** Cached so metadata and page count as one lookup per visit. */
+const findCoupon = cache(async (requested: string) => {
   if (requested === "demo" && process.env.VERCEL_ENV !== "production")
     return sampleCoupon();
-  const code = normalizeCouponCode(requested);
-  return code ? getCouponRepository().findByCode(code) : null;
-}
+  return findPublicCoupon(requested, new Headers(await headers()));
+});
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const coupon = await findCoupon(params);
+  const coupon = await findCoupon((await params).code);
   if (!coupon) return { robots: { index: false, follow: false } };
   const title = `Cupón de ${couponDiscountLabel(coupon)} de descuento`;
   const description = `Para tu estadía en Vista Valle, Illapel. Válido hasta el ${couponDateLabel(coupon.expiresOn)}.`;
@@ -59,7 +59,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function CouponPage({ params }: Props) {
-  const coupon = await findCoupon(params);
+  const coupon = await findCoupon((await params).code);
   if (!coupon) notFound();
   return (
     <CouponTicket

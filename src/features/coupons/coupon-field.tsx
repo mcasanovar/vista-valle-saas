@@ -50,8 +50,11 @@ export function CouponField({
       setPending(true);
       setError(undefined);
       try {
-        const query = new URLSearchParams({ checkOut, code });
-        const response = await fetch(`/api/coupons/preview?${query}`);
+        const response = await fetch("/api/coupons/preview", {
+          body: JSON.stringify({ checkOut, code }),
+          headers: { "Content-Type": "application/json" },
+          method: "POST",
+        });
         const body = (await response.json()) as CouponTerms & {
           message?: string;
         };
@@ -129,7 +132,7 @@ export function CouponField({
               name="couponCode"
               value={value}
               onChange={(event) => setValue(event.target.value)}
-              placeholder="VV-XXXX-XXXX"
+              placeholder="VV-XXXX-XXXX-XXXX"
               autoCapitalize="characters"
               autoComplete="off"
               aria-invalid={Boolean(error)}

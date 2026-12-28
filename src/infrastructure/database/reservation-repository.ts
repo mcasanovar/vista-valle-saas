@@ -34,7 +34,6 @@ import {
   lockUsableCoupon,
   redeemHoldCoupon,
   releaseReservationCoupon,
-  setCouponDiscount,
 } from "./coupon-repository";
 import type { ProductionRoomLockTransaction } from "./room-lock";
 
@@ -132,7 +131,6 @@ export function createDrizzleReservationRepository(
         throw new Error("Failed to insert reservation: no row returned");
       if (coupon)
         await attachCoupon(tx, coupon.id, {
-          discountClp: coupon.discountClp,
           reservationId: reservationRow.id,
         });
 
@@ -338,12 +336,6 @@ export function createDrizzleReservationRepository(
         0
       );
       const totalClp = netAfterCouponClp(coupon, itemsTotalClp);
-      if (coupon)
-        await setCouponDiscount(
-          tx,
-          input.reservationId,
-          itemsTotalClp - totalClp
-        );
       const [updated] = await tx
         .update(reservations)
         .set({
@@ -647,12 +639,6 @@ export function createDrizzleReservationRepository(
         0
       );
       const totalClp = netAfterCouponClp(coupon, itemsTotalClp);
-      if (coupon)
-        await setCouponDiscount(
-          tx,
-          input.reservationId,
-          itemsTotalClp - totalClp
-        );
       // `origin` is present only for an origin correction that drops hand-set
       // values; writing it here is what makes the relabel and the reprice one
       // atomic operation. `external_platform`/`external_ref` only survive while

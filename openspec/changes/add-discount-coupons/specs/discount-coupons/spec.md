@@ -24,3 +24,21 @@ El sistema SHALL dejar el cupón tomado al crear la reserva o la retención, SHA
 #### Scenario: Cancelación antes de pagar
 - **WHEN** se cancela una reserva con cupón y pago pendiente
 - **THEN** el cupón vuelve a estar disponible
+
+### Requirement: Cupones no falsificables
+El sistema SHALL generar códigos aleatorios no adivinables, SHALL calcular el descuento solo con los datos guardados y NO SHALL aceptar valores de descuento enviados por el navegador.
+
+#### Scenario: Peticiones simultáneas
+- **WHEN** dos reservas intentan tomar el mismo cupón a la vez
+- **THEN** solo una se crea con el descuento
+
+#### Scenario: Código inventado
+- **WHEN** se ingresa un código que no existe
+- **THEN** el sistema lo rechaza sin aplicar descuento
+
+### Requirement: Aviso de no compartir
+La página de un cupón disponible SHALL advertir que es de uso único y recomendar no compartir el enlace, porque otra persona podría utilizarlo antes. El cupón NO SHALL quedar amarrado a un correo.
+
+#### Scenario: Cupón disponible
+- **WHEN** alguien abre un cupón disponible
+- **THEN** ve el aviso de no compartir el link

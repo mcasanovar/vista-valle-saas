@@ -1,11 +1,11 @@
+import { headers } from "next/headers";
 import { ImageResponse } from "next/og";
 
 import {
   couponDateLabel,
   couponDiscountLabel,
-  normalizeCouponCode,
 } from "@/features/coupons/coupon";
-import { getCouponRepository } from "@/features/coupons/source";
+import { findPublicCoupon } from "@/features/coupons/public-lookup";
 
 export const alt = "Cupón de descuento de Vista Valle";
 export const size = { height: 630, width: 1200 };
@@ -16,8 +16,10 @@ export const dynamic = "force-dynamic";
 export default async function CouponImage({
   params,
 }: Readonly<{ params: Promise<{ code: string }> }>) {
-  const code = normalizeCouponCode((await params).code);
-  const coupon = code ? await getCouponRepository().findByCode(code) : null;
+  const coupon = await findPublicCoupon(
+    (await params).code,
+    new Headers(await headers())
+  );
   const value = coupon ? couponDiscountLabel(coupon) : "Vista Valle";
 
   return new ImageResponse(

@@ -161,3 +161,16 @@ export function getCouponPreviewRequestLimiter(): RequestLimiter {
     60_000
   ));
 }
+
+const couponPageLimiterKey = Symbol.for("vista-valle.coupon-page-rate-limiter");
+
+/** Bounds how fast codes can be probed through the public coupon page. */
+export function getCouponPageRequestLimiter(): RequestLimiter {
+  const scope = globalThis as typeof globalThis & {
+    [key: symbol]: RequestLimiter | undefined;
+  };
+  return (scope[couponPageLimiterKey] ??= createInMemoryRequestLimiter(
+    30,
+    60_000
+  ));
+}

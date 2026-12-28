@@ -407,6 +407,7 @@ export async function editReservationStay<TContext>(
   if (
     current.coupon &&
     !current.coupon.redeemed &&
+    !current.coupon.released &&
     interval.checkOut > current.coupon.expiresOn &&
     interval.checkOut > current.checkOut
   ) {

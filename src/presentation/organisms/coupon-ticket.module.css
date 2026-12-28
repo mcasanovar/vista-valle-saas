@@ -189,10 +189,11 @@
 }
 
 .code {
-  font-size: 1.3rem;
+  font-size: 1.05rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
   user-select: all;
 }
 
@@ -280,6 +281,16 @@
   pointer-events: none;
 }
 
+.warning {
+  max-width: 34ch;
+  border: 1px dashed var(--gold);
+  border-radius: 0.75rem;
+  padding: 0.6rem 1rem;
+  color: var(--gold);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 .actions {
   display: flex;
   max-width: 24rem;
@@ -349,7 +360,7 @@
   }
 
   .stub {
-    width: 14.5rem;
+    width: 16rem;
     border-radius: 0 1.25rem 1.25rem 0;
     mask:
       radial-gradient(0.9rem at top left, #0000 98%, #000) top left / 100% 51%

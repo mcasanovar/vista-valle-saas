@@ -10,6 +10,7 @@ import {
 } from "@/features/availability";
 import { getServerEnvironment } from "@/config/server";
 import {
+  couponShortLabel,
   CouponUnavailableError,
   discountWithinTotalClp,
 } from "@/features/coupons/coupon";
@@ -67,6 +68,8 @@ export type PublicBookingConfirmation = Readonly<{
   totalClp: number;
   /** Present only when a coupon lowered the total. */
   couponDiscountClp?: number;
+  /** Code and terms of that coupon, e.g. `VV-ABCD-2345 (20%)`. */
+  couponLabel?: string;
 }>;
 
 export class BookingConfirmationInputError extends Error {
@@ -289,6 +292,9 @@ export async function confirmPayAtPropertyBookingWith<TContext>(
         Boolean(created.reservation.invoiceRequest)
       ),
       ...(couponDiscountClp > 0 ? { couponDiscountClp } : {}),
+      ...(created.reservation.coupon
+        ? { couponLabel: couponShortLabel(created.reservation.coupon) }
+        : {}),
     });
     createWebsiteChannelSyncTasks(
       created.reservation.id,
@@ -416,8 +422,12 @@ export async function getPublicBookingConfirmation(publicId: string) {
     reservation.items,
     reservation.totalClp
   );
+  const coupon = (
+    await mockReservationRepository.getReservationById(reservation.id)
+  )?.coupon;
   return Object.freeze({
     ...(couponDiscountClp > 0 ? { couponDiscountClp } : {}),
+    ...(coupon ? { couponLabel: couponShortLabel(coupon) } : {}),
     checkIn: reservation.checkIn,
     checkOut: reservation.checkOut,
     guest: Object.freeze({ firstName: guest.firstName }),

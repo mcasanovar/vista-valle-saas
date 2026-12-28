@@ -52,6 +52,7 @@ const operationalTables = [
   "assistant_messages",
   "assistant_memory_facts",
   "coupons",
+  "reservation_coupons",
 ];
 
 const ADMIN_PAGES_ROOT = path.join("app", "(admin-protected)", "admin");

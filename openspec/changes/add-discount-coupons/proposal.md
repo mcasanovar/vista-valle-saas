@@ -7,6 +7,8 @@ El administrador quiere regalar descuentos puntuales: crear un cupón en el pane
 - El panel SHALL tener una sección «Cupones» para crear cupones de porcentaje (1 a 100) o de monto fijo, con vencimiento de máximo un año, y verlos en una tabla con su estado.
 - Cada cupón SHALL tener una página propia `/cupon/<código>` con un diseño de boleto, movimiento y vista previa para WhatsApp y correo.
 - La pre-reserva SHALL permitir aplicar un código, con cualquier medio de pago.
+- Toda reserva SHALL mostrar si llegó con o sin cupón y sus detalles (código, porcentaje o monto fijo, valor, descuento y estado) en las tablas y el detalle del panel, el correo, Telegram y la confirmación.
+- Los cupones SHALL ser imposibles de adivinar o falsificar y usables una sola vez, validados siempre en el servidor (design decisión 7).
 - El cupón SHALL quedar tomado al reservar, usarse al registrarse el pago y liberarse si la reserva se cancela o la persona no llega antes de pagar.
 
 ## Non-goals

@@ -29,6 +29,7 @@ import { editAdminReservationOriginAction } from "@/features/admin/edit-reservat
 import { EditReservationOriginForm } from "@/features/admin/edit-reservation-origin-form";
 import { allowsManualNightlyRate } from "@/features/reservations";
 import { discountWithinTotalClp } from "@/features/coupons/coupon";
+import { ReservationCouponCard } from "@/features/admin/reservation-coupon";
 import { requireAdministrator } from "@/infrastructure/auth/authorization";
 
 export const dynamic = "force-dynamic";
@@ -190,6 +191,11 @@ export default async function ReservationDetail({
           manual; no se genera una devolución automática.
         </p>
       ) : null}
+
+      <ReservationCouponCard
+        coupon={reservation.coupon}
+        discountClp={couponDiscountClp}
+      />
 
       <section aria-labelledby="guest-heading" className="rounded-xl border border-border bg-card p-4">
         <h2 id="guest-heading" className="font-heading text-lg">

@@ -1,7 +1,11 @@
 import "server-only";
 
 import { getServerEnvironment } from "@/config/server";
-import { discountWithinTotalClp } from "@/features/coupons/coupon";
+import {
+  couponSummaryLine,
+  discountWithinTotalClp,
+  type AppliedCoupon,
+} from "@/features/coupons/coupon";
 import type { ReservationOrigin } from "@/features/reservations";
 
 import type { PayAtPropertyConfirmationEmailData } from "./email-templates";
@@ -70,13 +74,14 @@ function reservationStaySummary(
 /** Explains why the total is lower than the rooms add up to. */
 function couponDiscountLine(
   data: Readonly<{
+    coupon?: AppliedCoupon;
     items?: readonly Readonly<{ subtotalClp: number }>[];
     totalClp: number;
   }>
 ) {
+  if (!data.coupon) return "";
   const discountClp = discountWithinTotalClp(data.items, data.totalClp);
-  if (discountClp === 0) return "";
-  return `<span style="font:14px Arial,sans-serif">Descuento cupón: -${escapeHtml(formatClp(discountClp))}</span><br />`;
+  return `<span style="font:14px Arial,sans-serif">Total sin cupón: ${escapeHtml(formatClp(data.totalClp + discountClp))}<br />Cupón ${escapeHtml(couponSummaryLine(data.coupon, discountClp, formatClp))}</span><br />`;
 }
 
 function invoiceVatLines(
@@ -171,6 +176,12 @@ export function renderNewReservationAdminAlertEmail(
         )
       : "";
 
+  const couponNotice = data.coupon
+    ? highlightNotice(
+        `<strong>Reserva con cupón:</strong> ${escapeHtml(couponSummaryLine(data.coupon, discountWithinTotalClp(data.items, data.totalClp), formatClp))}`
+      )
+    : paragraph("<strong>Cupón:</strong> sin cupón.");
+
   // Who reserved goes first: it is what identifies the reservation for
   // whoever reads the alert, before any operational detail.
   const guestLine = data.guestName
@@ -181,7 +192,7 @@ export function renderNewReservationAdminAlertEmail(
     "Nueva reserva confirmada",
     `${paragraph(
       `${guestLine}<strong>Origen:</strong> ${escapeHtml(origin)}<br /><strong>Modalidad:</strong> pagar al llegar; pago pendiente.`
-    )}${reservationBody(data)}${channelChecklist}${contactFooter(
+    )}${couponNotice}${reservationBody(data)}${channelChecklist}${contactFooter(
       "Contacto operativo",
       data.contactEmail
     )}`

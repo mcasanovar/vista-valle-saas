@@ -114,11 +114,35 @@ describe("coupon rules", () => {
   it("reads a code however the guest types it", () => {
     const code = generateCouponCode();
     expect(normalizeCouponCode(` ${code.toLowerCase()} `)).toBe(code);
-    expect(normalizeCouponCode("VV-0000-0000")).toBeNull();
+    expect(normalizeCouponCode("VV-0000-0000-0000")).toBeNull();
   });
 });
 
 describe("coupon lifecycle", () => {
+  it("lets only one of two simultaneous bookings take the coupon", async () => {
+    const context = await setUp({ discountType: "percent", discountValue: 50 });
+    const results = await Promise.allSettled([
+      context.book(5),
+      context.book(20),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled").length).toBe(1);
+  });
+
+  it("refuses a code that was never issued", async () => {
+    const context = await setUp({ discountType: "percent", discountValue: 50 });
+    await expect(
+      createMultiRoomPayAtPropertyReservation({
+        couponCode: generateCouponCode(),
+        guestCandidate: GUEST,
+        guestRepository: context.guestRepository,
+        interval: createLodgingInterval(day(5), day(7)),
+        reservationRepository: context.reservationRepository,
+        roomLockGateway: context.roomLockGateway,
+        rooms: [ROOM],
+      })
+    ).rejects.toThrow(CouponUnavailableError);
+  });
+
   it("takes the coupon with the reservation and refuses a second use", async () => {
     const context = await setUp({ discountType: "percent", discountValue: 10 });
     const { payment, reservation } = await context.book(5);
@@ -158,6 +182,12 @@ describe("coupon lifecycle", () => {
     });
 
     expect(await context.status()).toBe("available");
+    // The order still says which coupon it was booked with.
+    const stored = await context.reservationRepository.getReservationById(
+      reservation.id
+    );
+    expect(stored?.coupon?.code).toBe(context.coupon.code);
+    expect(stored?.coupon?.released).toBe(true);
   });
 
   it("refuses a stay that ends after the expiry", async () => {

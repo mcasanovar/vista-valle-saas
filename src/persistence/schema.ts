@@ -909,7 +909,7 @@ export const coupons = pgTable(
     holdId: uuid("hold_id").references(() => reservationHolds.id, {
       onDelete: "set null",
     }),
-    /** Amount discounted from the reservation or hold that holds the coupon. */
+    /** Amount discounted from the hold, frozen when its checkout opened. */
     discountClp: integer("discount_clp"),
     redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
     createdAt: createdAt(),
@@ -927,6 +927,31 @@ export const coupons = pgTable(
     check(
       "coupons_redeemed_with_reservation",
       sql`${table.redeemedAt} IS NULL OR ${table.reservationId} IS NOT NULL`
+    ),
+  ]
+);
+
+/**
+ * Which coupon each reservation was booked with. Kept even after the coupon is
+ * released by a cancellation and used again elsewhere, so the order always
+ * shows that it had a coupon. Coupon terms never change, so only the link is
+ * stored.
+ */
+export const reservationCoupons = pgTable(
+  "reservation_coupons",
+  {
+    id: id(),
+    reservationId: uuid("reservation_id")
+      .notNull()
+      .references(() => reservations.id, { onDelete: "restrict" }),
+    couponId: uuid("coupon_id")
+      .notNull()
+      .references(() => coupons.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("reservation_coupons_reservation_unique").on(
+      table.reservationId
     ),
   ]
 );

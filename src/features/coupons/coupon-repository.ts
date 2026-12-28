@@ -52,6 +52,8 @@ type StoredCoupon = CouponRecord &
 
 export function createMockCouponLedger(): MockCouponLedger {
   const coupons = new Map<string, StoredCoupon>();
+  /** Reservation id to code: survives the coupon being released. */
+  const bookedWith = new Map<string, string>();
 
   const usable = (code: string, checkOut: string) => {
     const coupon = coupons.get(code);
@@ -101,19 +103,22 @@ export function createMockCouponLedger(): MockCouponLedger {
       const coupon = usable(code, stay.checkOut);
       const discountClp = couponDiscountClp(coupon, stay.netClp);
       save({ ...coupon, ...target, discountClp });
+      if ("reservationId" in target) bookedWith.set(target.reservationId, code);
       return discountClp;
     },
     findApplied: (reservationId) => {
-      const coupon = byReservation(reservationId);
-      return coupon
-        ? Object.freeze({
-            code: coupon.code,
-            discountType: coupon.discountType,
-            discountValue: coupon.discountValue,
-            expiresOn: coupon.expiresOn,
-            redeemed: Boolean(coupon.redeemedAt),
-          })
-        : undefined;
+      const code = bookedWith.get(reservationId);
+      const coupon = code ? coupons.get(code) : undefined;
+      if (!coupon) return undefined;
+      const linked = coupon.reservationId === reservationId;
+      return Object.freeze({
+        code: coupon.code,
+        discountType: coupon.discountType,
+        discountValue: coupon.discountValue,
+        expiresOn: coupon.expiresOn,
+        redeemed: linked && Boolean(coupon.redeemedAt),
+        released: !linked,
+      });
     },
     moveHoldToReservation: (holdId, reservationId) => {
       const coupon = [...coupons.values()].find(
@@ -127,6 +132,7 @@ export function createMockCouponLedger(): MockCouponLedger {
       } = coupon;
       // Only an approved online payment turns a hold into a reservation.
       save({ ...rest, redeemedAt: new Date(), reservationId });
+      bookedWith.set(reservationId, coupon.code);
     },
     redeemForReservation: (reservationId) => {
       const coupon = byReservation(reservationId);

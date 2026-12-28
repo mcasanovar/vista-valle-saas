@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import {
   assertCouponUsable,
@@ -10,7 +10,12 @@ import {
   type CouponRecord,
 } from "@/features/coupons/coupon";
 import type { CouponRepository } from "@/features/coupons/coupon-repository";
-import { coupons, reservationHolds, reservations } from "@/persistence/schema";
+import {
+  coupons,
+  reservationCoupons,
+  reservationHolds,
+  reservations,
+} from "@/persistence/schema";
 import type {
   ProductionDatabase,
   ProductionDatabaseTransaction,
@@ -118,18 +123,22 @@ export async function attachCoupon(
   tx: ProductionDatabaseTransaction,
   couponId: string,
   target:
-    | Readonly<{ discountClp: number; reservationId: string }>
+    | Readonly<{ reservationId: string }>
     | Readonly<{ discountClp: number; holdId: string }>
 ) {
   await tx
     .update(coupons)
     .set({
-      discountClp: target.discountClp,
+      discountClp: "holdId" in target ? target.discountClp : null,
       holdId: "holdId" in target ? target.holdId : null,
       reservationId: "reservationId" in target ? target.reservationId : null,
       updatedAt: new Date(),
     })
     .where(eq(coupons.id, couponId));
+  if ("reservationId" in target)
+    await tx
+      .insert(reservationCoupons)
+      .values({ couponId, reservationId: target.reservationId });
 }
 
 export async function findCouponByHold(
@@ -159,41 +168,52 @@ export async function redeemHoldCoupon(
       updatedAt: new Date(),
     })
     .where(eq(coupons.id, couponId));
+  await tx.insert(reservationCoupons).values({ couponId, reservationId });
 }
 
 export async function findAppliedCoupon(
   db: Pick<ProductionDatabase, "select">,
   reservationId: string
 ): Promise<AppliedCoupon | undefined> {
-  const [row] = await db
-    .select()
-    .from(coupons)
-    .where(eq(coupons.reservationId, reservationId));
-  return row
-    ? Object.freeze({
-        code: row.code,
-        discountType: row.discountType,
-        discountValue: row.discountValue,
-        expiresOn: row.expiresOn,
-        redeemed: Boolean(row.redeemedAt),
-      })
-    : undefined;
+  const applied = await findAppliedCoupons(db, [reservationId]);
+  return applied.get(reservationId);
 }
 
-export async function setCouponDiscount(
-  tx: ProductionDatabaseTransaction,
-  reservationId: string,
-  discountClp: number
-) {
-  await tx
-    .update(coupons)
-    .set({ discountClp, updatedAt: new Date() })
-    .where(eq(coupons.reservationId, reservationId));
+/** The coupon each of these reservations was booked with, if any. */
+export async function findAppliedCoupons(
+  db: Pick<ProductionDatabase, "select">,
+  reservationIds: readonly string[]
+): Promise<ReadonlyMap<string, AppliedCoupon>> {
+  if (reservationIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      coupon: coupons,
+      reservationId: reservationCoupons.reservationId,
+    })
+    .from(reservationCoupons)
+    .innerJoin(coupons, eq(reservationCoupons.couponId, coupons.id))
+    .where(inArray(reservationCoupons.reservationId, [...reservationIds]));
+  return new Map(
+    rows.map(({ coupon, reservationId }) => {
+      const linked = coupon.reservationId === reservationId;
+      return [
+        reservationId,
+        Object.freeze({
+          code: coupon.code,
+          discountType: coupon.discountType,
+          discountValue: coupon.discountValue,
+          expiresOn: coupon.expiresOn,
+          redeemed: linked && Boolean(coupon.redeemedAt),
+          released: !linked,
+        }),
+      ] as const;
+    })
+  );
 }
 
 /** Burns the reservation's coupon once its payment is registered. */
 export async function redeemReservationCoupon(
-  db: Pick<ProductionDatabase, "update">,
+  db: ProductionDatabaseTransaction,
   reservationId: string
 ) {
   await db

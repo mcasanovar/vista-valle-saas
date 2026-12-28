@@ -35,8 +35,12 @@ export type CouponRecord = CouponTerms &
     reservationPublicId?: string;
   }>;
 
-/** The coupon a reservation carries. */
-export type AppliedCoupon = CouponTerms & Readonly<{ redeemed: boolean }>;
+/**
+ * The coupon a reservation was booked with. `released` means a cancellation or
+ * no-show freed the code again; the reservation keeps the record.
+ */
+export type AppliedCoupon = CouponTerms &
+  Readonly<{ redeemed: boolean; released: boolean }>;
 
 export type CouponUnavailableReason =
   "expired" | "not_found" | "redeemed" | "reserved" | "stay_after_expiry";
@@ -115,6 +119,39 @@ export function couponDiscountLabel(
     : clp.format(coupon.discountValue);
 }
 
+export function couponTypeLabel(type: CouponDiscountType) {
+  return type === "percent" ? "Porcentaje" : "Monto fijo";
+}
+
+export function couponStateLabel(
+  coupon: Pick<AppliedCoupon, "redeemed" | "released">
+) {
+  if (coupon.released) return "Liberado: el código quedó disponible";
+  return coupon.redeemed ? "Usado (pago registrado)" : "Tomado, sin pago";
+}
+
+/**
+ * One line with everything an order needs to say about its coupon, e.g.
+ * `VV-ABCD-2345, porcentaje 20%, descuento $18.000`.
+ */
+export function couponSummaryLine(
+  coupon: Pick<CouponTerms, "code" | "discountType" | "discountValue">,
+  discountClp: number,
+  formatAmount: (amount: number) => string = (amount) => clp.format(amount)
+) {
+  const value =
+    coupon.discountType === "percent"
+      ? `${coupon.discountValue}%`
+      : formatAmount(coupon.discountValue);
+  return `${coupon.code}, ${couponTypeLabel(coupon.discountType).toLowerCase()} ${value}, descuento ${formatAmount(discountClp)}`;
+}
+
+export function couponShortLabel(
+  coupon: Pick<CouponTerms, "code" | "discountType" | "discountValue">
+) {
+  return `${coupon.code} (${couponDiscountLabel(coupon)})`;
+}
+
 /** `YYYY-MM-DD` to `31 de diciembre de 2027`, without time zone shifts. */
 export function couponDateLabel(value: string) {
   return new Intl.DateTimeFormat("es-CL", {
@@ -172,20 +209,28 @@ export function assertCouponUsable(
 
 /** Without I, L, O, 0 and 1, which are misread when typed by hand. */
 const codeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const codePattern = new RegExp(
-  `^VV-[${codeAlphabet}]{4}-[${codeAlphabet}]{4}$`
-);
+/**
+ * The code is the only secret: 31^12 (about 8 x 10^17) combinations, far
+ * beyond guessing even without any rate limit.
+ */
+const codeLength = 12;
+const codePattern = new RegExp(`^VV(-[${codeAlphabet}]{4}){3}$`);
+
+function formatCode(body: string) {
+  return `VV-${body.match(/.{4}/g)!.join("-")}`;
+}
 
 export function generateCouponCode() {
   const characters: string[] = [];
+  // Bytes over the last full multiple are discarded, so no letter is likelier.
   const limit = 256 - (256 % codeAlphabet.length);
-  while (characters.length < 8) {
+  while (characters.length < codeLength) {
     for (const byte of crypto.getRandomValues(new Uint8Array(16))) {
-      if (byte >= limit || characters.length === 8) continue;
+      if (byte >= limit || characters.length === codeLength) continue;
       characters.push(codeAlphabet[byte % codeAlphabet.length]!);
     }
   }
-  return `VV-${characters.slice(0, 4).join("")}-${characters.slice(4).join("")}`;
+  return formatCode(characters.join(""));
 }
 
 /** Accepts the code as a guest types it; `null` when it cannot be a code. */
@@ -193,8 +238,8 @@ export function normalizeCouponCode(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const compact = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const body = compact.startsWith("VV") ? compact.slice(2) : compact;
-  if (body.length !== 8) return null;
-  const code = `VV-${body.slice(0, 4)}-${body.slice(4)}`;
+  if (body.length !== codeLength) return null;
+  const code = formatCode(body);
   return codePattern.test(code) ? code : null;
 }
 

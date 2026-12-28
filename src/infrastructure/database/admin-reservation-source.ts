@@ -1,3 +1,7 @@
+import {
+  discountWithinTotalClp,
+  type AppliedCoupon,
+} from "@/features/coupons/coupon";
 import "server-only";
 
 import {
@@ -29,6 +33,10 @@ import {
   rooms,
 } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
+import {
+  findAppliedCoupon,
+  findAppliedCoupons,
+} from "./coupon-repository";
 
 export type AdminReservationDateRangeFilter = Readonly<{
   /** Inclusive lower bound (a single-date filter sets `from === to`). */
@@ -65,6 +73,9 @@ export type AdminReservationListRow = Readonly<{
   createdAt: Date;
   invoiceRequested: boolean;
   paymentStatus: AdminReservationPaymentSummary;
+  /** Present when the order was booked with a discount coupon. */
+  coupon?: AppliedCoupon;
+  couponDiscountClp: number;
 }>;
 
 export type AdminReservationListResult = Readonly<{
@@ -184,6 +195,7 @@ export async function listAdminReservations(
       reservationId: reservations.id,
       roomName: rooms.name,
       status: reservations.status,
+      subtotalClp: reservationItems.subtotalClp,
       totalClp: reservations.totalClp,
     })
     .from(reservations)
@@ -213,6 +225,14 @@ export async function listAdminReservations(
     }
   }
 
+  const couponById = await findAppliedCoupons(db, ids);
+  const itemsByReservationId = new Map<string, { subtotalClp: number }[]>();
+  for (const detail of detailRows) {
+    const items = itemsByReservationId.get(detail.reservationId) ?? [];
+    items.push({ subtotalClp: detail.subtotalClp });
+    itemsByReservationId.set(detail.reservationId, items);
+  }
+
   const byId = new Map<string, { row: AdminReservationListRow; rooms: string[] }>();
   for (const detail of detailRows) {
     const existing = byId.get(detail.reservationId);
@@ -226,6 +246,11 @@ export async function listAdminReservations(
       row: {
         checkIn: detail.checkIn,
         checkOut: detail.checkOut,
+        coupon: couponById.get(detail.reservationId),
+        couponDiscountClp: discountWithinTotalClp(
+          itemsByReservationId.get(detail.reservationId),
+          detail.totalClp
+        ),
         createdAt: detail.createdAt,
         guestName: `${detail.firstName} ${detail.lastName}`,
         id: detail.reservationId,
@@ -305,6 +330,8 @@ export type AdminReservationDetail = Readonly<{
   totalClp: number;
   createdAt: Date;
   guestComment: string | null;
+  /** Present when the order was booked with a discount coupon. */
+  coupon?: AppliedCoupon;
   /** Set only for a reservation created by channel-calendar-sync ingestion; the guest below is then a fixed placeholder, not a real contact. */
   externalPlatform: "airbnb" | "booking" | null;
   guest: Readonly<{
@@ -384,6 +411,7 @@ export async function getAdminReservationDetail(
     ]);
 
   return Object.freeze({
+    coupon: await findAppliedCoupon(db, id),
     checkIn: reservationRow.checkIn,
     checkOut: reservationRow.checkOut,
     createdAt: reservationRow.createdAt,

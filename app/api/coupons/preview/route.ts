@@ -11,9 +11,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * Tells the pre-booking what a code is worth, without taking it. The booking
- * commands validate and discount it again inside their own transaction.
+ * commands validate and discount it again inside their own transaction. A
+ * POST, so codes never appear in URLs or access logs.
  */
-export async function GET(request: Request) {
+export async function POST(request: Request) {
   const limit = getCouponPreviewRequestLimiter().consume(request);
   if (!limit.allowed) {
     return Response.json(
@@ -25,11 +26,16 @@ export async function GET(request: Request) {
     );
   }
   try {
-    const query = new URL(request.url).searchParams;
-    const code = normalizeCouponCode(query.get("code"));
+    if (Number(request.headers.get("content-length")) > 1024)
+      throw new CouponUnavailableError("not_found");
+    const body = (await request.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >;
+    const code = normalizeCouponCode(body?.code);
     const coupon = code ? await getCouponRepository().findByCode(code) : null;
     if (!coupon) throw new CouponUnavailableError("not_found");
-    const checkOut = query.get("checkOut") ?? "";
+    const checkOut = String(body?.checkOut ?? "");
     assertCouponUsable(coupon, {
       checkOut: /^\d{4}-\d{2}-\d{2}$/.test(checkOut) ? checkOut : couponToday(),
     });
