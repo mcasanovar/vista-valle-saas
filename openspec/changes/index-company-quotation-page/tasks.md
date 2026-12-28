@@ -5,5 +5,6 @@
 
 ## 2. Verificación
 
-- [ ] 2.1 Ejecutar `npm run lint`, `npm run typecheck`, `npm run test:unit` y `npm run build:test`.
+- [x] 2.1 Ejecutar `npm run lint`, `npm run typecheck`, `npm run test:unit` y `npm run build:test`.
+  - `typecheck`, `lint` (0 errores, 3 avisos preexistentes) y `build:test` correctos. `test:unit`: 1180 pasan, 20 omitidas y 8 fallan, las mismas 8 que fallan en `dev` (disponibilidad y pre-reserva).
 - [ ] 2.2 Tras desplegar a producción, comprobar que `/cotizacion-empresa` responde `index, follow` y solicitar su indexación en Search Console.
