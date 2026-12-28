@@ -74,6 +74,7 @@ describe("listar_reservas tool", () => {
               invoiceRequested: false,
               origin: "website",
               paymentStatus: "paid",
+              couponDiscountClp: 0,
               publicId: "VV-1",
               rooms: ["Andes"],
               status: "confirmed",
