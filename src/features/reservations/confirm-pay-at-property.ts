@@ -9,6 +9,11 @@ import {
   type RoomLockGateway,
 } from "@/features/availability";
 import { getServerEnvironment } from "@/config/server";
+import {
+  couponShortLabel,
+  CouponUnavailableError,
+  discountWithinTotalClp,
+} from "@/features/coupons/coupon";
 import { getRoomReadSource, type RoomReadSource } from "@/features/rooms";
 import { createDatabaseBoundary } from "@/infrastructure/database/server";
 import { createProductionDatabase } from "@/infrastructure/database/client";
@@ -61,6 +66,10 @@ export type PublicBookingConfirmation = Readonly<{
   publicId: string;
   room: Readonly<{ name: string }>;
   totalClp: number;
+  /** Present only when a coupon lowered the total. */
+  couponDiscountClp?: number;
+  /** Code and terms of that coupon, e.g. `VV-ABCD-2345 (20%)`. */
+  couponLabel?: string;
 }>;
 
 export class BookingConfirmationInputError extends Error {
@@ -262,8 +271,13 @@ export async function confirmPayAtPropertyBookingWith<TContext>(
       rooms,
       roomLockGateway: dependencies.roomLockGateway,
       notificationOutboxWriter: dependencies.notificationOutboxWriter ?? undefined,
+      couponCode: candidate.couponCode,
       invoiceRequest,
     });
+    const couponDiscountClp = discountWithinTotalClp(
+      created.reservation.items,
+      created.reservation.totalClp
+    );
     const confirmation: PublicBookingConfirmation = Object.freeze({
       checkIn: created.reservation.checkIn,
       checkOut: created.reservation.checkOut,
@@ -277,6 +291,10 @@ export async function confirmPayAtPropertyBookingWith<TContext>(
         created.reservation.totalClp,
         Boolean(created.reservation.invoiceRequest)
       ),
+      ...(couponDiscountClp > 0 ? { couponDiscountClp } : {}),
+      ...(created.reservation.coupon
+        ? { couponLabel: couponShortLabel(created.reservation.coupon) }
+        : {}),
     });
     createWebsiteChannelSyncTasks(
       created.reservation.id,
@@ -299,6 +317,8 @@ export async function confirmPayAtPropertyBookingWith<TContext>(
     // mapped by the HTTP boundary without exposing occupancy details.
     if (error instanceof RoomLockConflictError) throw error;
     if (error instanceof BookingConfirmationInputError) throw error;
+    // The guest must learn why the coupon was refused.
+    if (error instanceof CouponUnavailableError) throw error;
     await captureServerException("reservation.confirmation_failed", error);
     throw new BookingConfirmationInputError(
       "Revisa las fechas y datos del huésped antes de confirmar."
@@ -398,7 +418,16 @@ export async function getPublicBookingConfirmation(publicId: string) {
   const room = activeRooms.find((item) => item.id === reservation.roomId);
   if (!guest || !room) return null;
 
+  const couponDiscountClp = discountWithinTotalClp(
+    reservation.items,
+    reservation.totalClp
+  );
+  const coupon = (
+    await mockReservationRepository.getReservationById(reservation.id)
+  )?.coupon;
   return Object.freeze({
+    ...(couponDiscountClp > 0 ? { couponDiscountClp } : {}),
+    ...(coupon ? { couponLabel: couponShortLabel(coupon) } : {}),
     checkIn: reservation.checkIn,
     checkOut: reservation.checkOut,
     guest: Object.freeze({ firstName: guest.firstName }),

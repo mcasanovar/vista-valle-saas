@@ -58,8 +58,16 @@ export async function POST(request: Request) {
 
   try {
     const result = isProduction
-      ? await handleEvent(event, getProductionMercadoPagoOnlinePaymentDependencies())
-      : await handleEvent(event, getMockMercadoPagoOnlinePaymentDependencies());
+      ? await handleEvent(
+          event,
+          provider,
+          getProductionMercadoPagoOnlinePaymentDependencies()
+        )
+      : await handleEvent(
+          event,
+          provider,
+          getMockMercadoPagoOnlinePaymentDependencies()
+        );
     if (result.outcome === "already_processed") {
       return Response.json({ received: true }, { status: 200 });
     }
@@ -101,10 +109,13 @@ async function handleEvent<TContext>(
   event: NonNullable<
     Awaited<
       ReturnType<
-        ReturnType<typeof getMercadoPagoOnlinePaymentProvider>["parseAndVerifyWebhookEvent"]
+        ReturnType<
+          typeof getMercadoPagoOnlinePaymentProvider
+        >["parseAndVerifyWebhookEvent"]
       >
     >
   >,
+  provider: ReturnType<typeof getMercadoPagoOnlinePaymentProvider>,
   dependencies: Readonly<{
     fintocPaymentRepository: ProcessOnlinePaymentWebhookEventParams<TContext>["paymentRepository"];
     guestRepository: ProcessOnlinePaymentWebhookEventParams<TContext>["guestRepository"];
@@ -127,6 +138,7 @@ async function handleEvent<TContext>(
     return Object.freeze({ outcome: "already_processed" as const });
 
   return processOnlinePaymentWebhookEvent<TContext>({
+    abandonCheckoutSession: provider.abandonCheckoutSession,
     event,
     guestRepository: dependencies.guestRepository,
     notificationOutboxWriter: dependencies.notificationOutboxWriter,

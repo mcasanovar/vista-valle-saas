@@ -7,6 +7,8 @@ import { Button, Heading, Icon } from "@/presentation/atoms";
 // eslint-disable-next-line architecture/feature-public-api -- this Client Component needs the browser-safe selection session only.
 import { clearSessionRoomSelection } from "@/features/reservations/selection-session";
 
+import { clearPendingCheckout } from "./pending-checkout";
+
 const ACCENT = "#B6976D";
 
 type StatusResponse =
@@ -40,6 +42,7 @@ export function FintocProcessingController() {
         if (cancelled) return;
 
         if (body.status === "confirmed") {
+          clearPendingCheckout();
           clearSessionRoomSelection();
           router.replace(`/reserva/${encodeURIComponent(body.publicId)}`);
           return;

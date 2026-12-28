@@ -20,6 +20,7 @@ import {
   RefreshCw,
   ScrollText,
   Settings,
+  TicketPercent,
 } from "lucide-react";
 
 type NavigationItem = Readonly<{
@@ -43,6 +44,7 @@ const navigationGroups: ReadonlyArray<
         icon: PlusSquare,
       },
       { href: "/admin/cotizaciones", label: "Cotizaciones", icon: FileText },
+      { href: "/admin/cupones", label: "Cupones", icon: TicketPercent },
     ],
   },
   {

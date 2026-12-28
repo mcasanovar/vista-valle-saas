@@ -11,6 +11,7 @@ import type {
 import { ReservationsFilterBar } from "@/features/admin/reservations-filter-bar";
 import { ReservationsPagination } from "@/features/admin/reservations-pagination";
 import { AdminTableRow } from "@/features/admin/admin-table-row";
+import { ReservationCouponCell } from "@/features/admin/reservation-coupon";
 import { requireAdministrator } from "@/infrastructure/auth/authorization";
 
 const validStatuses: readonly ReservationStatus[] = [
@@ -178,6 +179,7 @@ export default async function ReservationsPage({
                 <th className="px-4 py-3">Salida</th>
                 <th className="px-4 py-3">Estado</th>
                 <th className="px-4 py-3">Factura</th>
+                <th className="px-4 py-3">Cupón</th>
                 <th className="px-4 py-3">Pago</th>
                 <th className="px-4 py-3">Creada</th>
                 <th className="px-4 py-3 text-right">Total</th>
@@ -222,6 +224,12 @@ export default async function ReservationsPage({
                       >
                         {row.invoiceRequested ? "Con factura" : "Sin factura"}
                       </span>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <ReservationCouponCell
+                        coupon={row.coupon}
+                        discountClp={row.couponDiscountClp}
+                      />
                     </td>
                     <td className="px-4 py-3">
                       <span

@@ -38,7 +38,7 @@ export type CollectPayAtPropertyResult =
 export async function collectPayAtPropertyWithResult(
   input: CollectPayAtPropertyInput
 ): Promise<CollectPayAtPropertyResult> {
-  if (!Number.isSafeInteger(input.amountClp) || input.amountClp <= 0) {
+  if (!Number.isSafeInteger(input.amountClp) || input.amountClp < 0) {
     return Object.freeze({
       code: "validation" as const,
       message: "Indica un monto de pago válido.",

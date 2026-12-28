@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Suspense } from "react";
 
-import { Feedback, Heading } from "@/presentation/atoms";
+import { Heading, LoadingState } from "@/presentation/atoms";
+import { CancelledCheckoutController } from "@/features/payments/cancelled-checkout-controller";
 
 export const metadata: Metadata = {
   title: "Pago cancelado",
@@ -13,16 +14,9 @@ export default function FintocCancelledPage() {
     <main className="min-h-dvh bg-warm text-foreground">
       <div className="mx-auto max-w-content space-y-4 px-4 py-16 text-center">
         <Heading level={1}>Pago cancelado</Heading>
-        <Feedback variant="warning" title="No completaste el pago en línea">
-          Tu habitación sigue disponible por unos minutos. Puedes intentar
-          pagar nuevamente o elegir pagar al llegar.
-        </Feedback>
-        <Link
-          href="/"
-          className="inline-block font-sans text-body text-primary underline-offset-4 hover:underline"
-        >
-          Volver al inicio
-        </Link>
+        <Suspense fallback={<LoadingState />}>
+          <CancelledCheckoutController />
+        </Suspense>
       </div>
     </main>
   );

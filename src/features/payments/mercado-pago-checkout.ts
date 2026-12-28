@@ -38,6 +38,7 @@ export type InitiateMercadoPagoCheckoutParams<TContext> = Readonly<{
 
 export type InitiatedMercadoPagoCheckout = Readonly<{
   hold: ReservationHoldRecord;
+  paymentId: string;
   redirectUrl: string;
 }>;
 

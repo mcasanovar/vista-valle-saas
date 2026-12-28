@@ -6,6 +6,7 @@ import {
   getServerEnvironment,
   validateRuntimeEnvironment,
 } from "@/config/server";
+import { PendingCheckoutRelease } from "@/features/payments/pending-checkout-release";
 import { createPublicMetadata } from "@/seo/public-metadata";
 import "./globals.css";
 
@@ -40,6 +41,7 @@ export default function RootLayout({
         <Script id="vv-theme-init" strategy="beforeInteractive">
           {THEME_INIT_SCRIPT}
         </Script>
+        <PendingCheckoutRelease />
         {children}
       </body>
     </html>

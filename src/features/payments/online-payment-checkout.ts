@@ -37,6 +37,8 @@ export type InitiateOnlinePaymentCheckoutParams<TContext> = Readonly<{
 
 export type InitiatedOnlinePaymentCheckout = Readonly<{
   hold: ReservationHoldRecord;
+  /** Lets the guest's browser release the hold if the payment is abandoned. */
+  paymentId: string;
   redirectUrl: string;
 }>;
 
@@ -84,7 +86,11 @@ export async function initiateOnlinePaymentCheckout<TContext>(
       holdId: hold.id,
       provider: params.provider.name,
     });
-    return Object.freeze({ hold, redirectUrl: session.redirectUrl });
+    return Object.freeze({
+      hold,
+      paymentId,
+      redirectUrl: session.redirectUrl,
+    });
   } catch (error) {
     // The hold is left in place: it simply expires via its existing TTL
     // (see `HoldRepository`/`isHoldExpired`) if the guest never retries.

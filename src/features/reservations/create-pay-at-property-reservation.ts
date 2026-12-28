@@ -1,4 +1,5 @@
 import type { LodgingInterval, RoomLockGateway } from "@/features/availability";
+import { parseRequestedCouponCode } from "@/features/coupons/coupon";
 import type { NotificationOutboxWriter } from "@/features/notifications";
 import type { RoomReadModel } from "@/features/rooms";
 
@@ -53,6 +54,7 @@ export type CreateMultiRoomPayAtPropertyReservationParams<TContext> = Omit<
 > &
   Readonly<{
     chargesByRoom?: ReadonlyMap<string, readonly ReservationCharge[]>;
+    couponCode?: unknown;
     invoiceRequest?: unknown;
     rooms: readonly CreatePayAtPropertyReservationRoom[];
   }>;
@@ -174,6 +176,7 @@ export async function createMultiRoomPayAtPropertyReservation<TContext>(
     chargesByRoom
   );
   const invoiceRequest = normalizeInvoiceRequest(params.invoiceRequest);
+  const couponCode = parseRequestedCouponCode(params.couponCode);
 
   return roomLockGateway.runExclusiveMany(
     rooms.map((room) => room.id),
@@ -187,6 +190,7 @@ export async function createMultiRoomPayAtPropertyReservation<TContext>(
             actorUserId,
             checkIn: interval.checkIn,
             checkOut: interval.checkOut,
+            couponCode,
             guestComment: guest.comment,
             guestCount: guest.guestCount,
             guestId: persistedGuest.id,

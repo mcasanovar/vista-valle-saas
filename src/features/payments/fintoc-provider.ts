@@ -42,6 +42,8 @@ export function createFintocOnlinePaymentProvider(
         redirectUrl: session.redirectUrl,
       });
     },
+    abandonCheckoutSession: (externalReference) =>
+      client.abandonCheckoutSession(externalReference),
     parseAndVerifyWebhookEvent: async (request) => {
       if (!webhookSecret) {
         throw new Error(

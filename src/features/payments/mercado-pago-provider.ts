@@ -77,6 +77,8 @@ export function createMercadoPagoOnlinePaymentProvider(
         redirectUrl: preference.initPoint,
       });
     },
+    abandonCheckoutSession: (externalReference) =>
+      client.abandonCheckout(externalReference),
     parseAndVerifyWebhookEvent: async (request) => {
       if (!webhookSecret) {
         throw new Error(

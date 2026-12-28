@@ -1,6 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import {
+  couponDiscountClp,
+  netAfterCouponClp,
+  type CouponTerms,
+} from "@/features/coupons/coupon";
+import { CouponField } from "@/features/coupons/coupon-field";
 import { ActionLink, Button, Heading, Icon } from "@/presentation/atoms";
 import { Price } from "@/presentation/molecules";
 import { BookingConfirmationController } from "./booking-confirmation-controller";
@@ -30,6 +37,8 @@ export function PrebookingReviewController({
 }>) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [coupon, setCoupon] = useState<CouponTerms>();
+  const netTotalClp = netAfterCouponClp(coupon, review.totalClp);
 
   const updateQuery = (update: (params: URLSearchParams) => void) => {
     const params = new URLSearchParams(searchParams?.toString() ?? "");
@@ -140,21 +149,35 @@ export function PrebookingReviewController({
               </li>
             ))}
           </ul>
-          <div className="flex items-center justify-between rounded-2xl border border-border bg-card px-5 py-4 shadow-none tablet:px-6">
-            <div>
+          <div className="space-y-2 rounded-2xl border border-border bg-card px-5 py-4 shadow-none tablet:px-6">
+            {coupon ? (
+              <div className="flex items-center justify-between text-sm text-muted-foreground">
+                <p>Descuento del cupón</p>
+                <p>
+                  -<Price amount={couponDiscountClp(coupon, review.totalClp)} />
+                </p>
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between">
               <p className="text-md font-medium text-muted-foreground">Total</p>
+              <Price amount={netTotalClp} />
             </div>
-            <Price amount={review.totalClp} />
           </div>
         </section>
+        <CouponField
+          checkOut={review.checkOut}
+          coupon={coupon}
+          onChange={setCoupon}
+        />
         <GuestInformationForm
-          netTotalClp={payAtPropertyEnabled ? review.totalClp : undefined}
+          netTotalClp={payAtPropertyEnabled ? netTotalClp : undefined}
         />
         <BookingConfirmationController
           bookingEnabled={bookingEnabled}
           payAtPropertyEnabled={payAtPropertyEnabled}
           payOnlineEnabled={payOnlineEnabled}
           payByCardEnabled={payByCardEnabled}
+          couponCoversTotal={Boolean(coupon) && netTotalClp === 0}
         />
       </div>
     </main>

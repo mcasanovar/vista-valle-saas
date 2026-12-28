@@ -47,6 +47,7 @@ export function getMockNotificationTemplateDataSource(): NotificationTemplateDat
         items,
         totalClp: reservation.totalClp,
         ...invoiceVatOf(reservation),
+        coupon: reservation.coupon,
       });
     },
     getReservationTelegramData: async (reservationId) => {
@@ -76,6 +77,7 @@ export function getMockNotificationTemplateDataSource(): NotificationTemplateDat
         publicId: reservation.publicId,
         totalClp: reservation.totalClp,
         ...invoiceVatOf(reservation),
+        coupon: reservation.coupon,
       });
     },
     getCompanyQuotationEmailData: async (quotationId) =>

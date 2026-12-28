@@ -82,6 +82,11 @@ export type OnlinePaymentProvider = Readonly<{
     input: CreateOnlineCheckoutSessionInput
   ) => Promise<OnlineCheckoutSession>;
   /**
+   * Closes the checkout so it can no longer be paid. Resolves `false` when
+   * money is already paid or on its way: nothing must be released then.
+   */
+  abandonCheckoutSession: (externalReference: string) => Promise<boolean>;
+  /**
    * Verifies the request's signature (throwing `InvalidWebhookSignatureError`
    * if it doesn't check out) and normalizes the payload. Returns `null` for
    * a recognized-but-unhandled event shape; the caller should acknowledge

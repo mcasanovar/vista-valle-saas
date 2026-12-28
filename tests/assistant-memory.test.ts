@@ -150,6 +150,7 @@ describe("memory writes never happen automatically (tasks 10.4, 10.5, 10.7)", ()
               invoiceRequested: false,
               origin: "website",
               paymentStatus: "paid",
+              couponDiscountClp: 0,
               publicId: "VV-1",
               rooms: ["Andes"],
               status: "confirmed",

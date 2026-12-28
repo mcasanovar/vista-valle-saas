@@ -49,6 +49,8 @@ export type AdminRecentReservation = Readonly<{
   amountClp: number;
   checkIn: string;
   checkOut: string;
+  /** Code of the coupon the order was booked with, if any. */
+  couponCode?: string;
   guest: string;
   id: string;
   room: string;
@@ -286,7 +288,8 @@ export function aggregateMockMonthlySummary(
       const occupiedNights = validReservations
         .filter((row) => row.roomId === room.id && approvedAmount(row) > 0)
         .reduce(
-          (total, row) => total + overlapNights(row.checkIn, row.checkOut, range),
+          (total, row) =>
+            total + overlapNights(row.checkIn, row.checkOut, range),
           0
         );
       return Object.freeze({
@@ -422,6 +425,7 @@ export function createAdminDashboardSource(
               amountClp: row.totalClp,
               checkIn: row.checkIn,
               checkOut: row.checkOut,
+              couponCode: row.coupon?.code,
               guest: row.guestName,
               id: row.id,
               room: row.rooms.join(", "),

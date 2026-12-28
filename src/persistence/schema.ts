@@ -87,6 +87,11 @@ export const operationalAlertKindEnum = pgEnum("operational_alert_kind", [
   "payment_chargeback",
 ]);
 
+export const couponDiscountTypeEnum = pgEnum("coupon_discount_type", [
+  "percent",
+  "amount",
+]);
+
 export const rooms = pgTable(
   "rooms",
   {
@@ -495,7 +500,9 @@ export const payments = pgTable(
       .where(
         sql`${table.status} = 'pending' AND ${table.provider} = 'pay_at_property'`
       ),
-    check("payments_amount_positive", sql`${table.amountClp} > 0`),
+    // Zero is a real amount: a coupon can cover a whole reservation, and
+    // registering that $0 payment is what marks the coupon as used.
+    check("payments_amount_non_negative", sql`${table.amountClp} >= 0`),
     check(
       "payments_reference_target",
       sql`(${table.reservationId} IS NOT NULL) OR (${table.holdId} IS NOT NULL)`
@@ -878,4 +885,73 @@ export const operationalAlerts = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index("operational_alerts_created_at_idx").on(table.createdAt)]
+);
+
+/**
+ * Single-use discount coupons (`add-discount-coupons`). The status is derived:
+ * `redeemed_at` means used, `reservation_id` or an unexpired `hold_id` means
+ * taken, and otherwise it is free until `expires_on`. Deleting a hold frees
+ * its coupon.
+ */
+export const coupons = pgTable(
+  "coupons",
+  {
+    id: id(),
+    code: varchar("code", { length: 20 }).notNull(),
+    discountType: couponDiscountTypeEnum("discount_type").notNull(),
+    discountValue: integer("discount_value").notNull(),
+    expiresOn: date("expires_on", { mode: "string" }).notNull(),
+    recipientName: varchar("recipient_name", { length: 80 }),
+    createdByUserId: uuid("created_by_user_id").notNull(),
+    reservationId: uuid("reservation_id").references(() => reservations.id, {
+      onDelete: "restrict",
+    }),
+    holdId: uuid("hold_id").references(() => reservationHolds.id, {
+      onDelete: "set null",
+    }),
+    /** Amount discounted from the hold, frozen when its checkout opened. */
+    discountClp: integer("discount_clp"),
+    redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("coupons_code_unique").on(table.code),
+    uniqueIndex("coupons_reservation_unique").on(table.reservationId),
+    uniqueIndex("coupons_hold_unique").on(table.holdId),
+    check("coupons_value_positive", sql`${table.discountValue} > 0`),
+    check(
+      "coupons_percent_within_range",
+      sql`${table.discountType} <> 'percent' OR ${table.discountValue} <= 100`
+    ),
+    check(
+      "coupons_redeemed_with_reservation",
+      sql`${table.redeemedAt} IS NULL OR ${table.reservationId} IS NOT NULL`
+    ),
+  ]
+);
+
+/**
+ * Which coupon each reservation was booked with. Kept even after the coupon is
+ * released by a cancellation and used again elsewhere, so the order always
+ * shows that it had a coupon. Coupon terms never change, so only the link is
+ * stored.
+ */
+export const reservationCoupons = pgTable(
+  "reservation_coupons",
+  {
+    id: id(),
+    reservationId: uuid("reservation_id")
+      .notNull()
+      .references(() => reservations.id, { onDelete: "restrict" }),
+    couponId: uuid("coupon_id")
+      .notNull()
+      .references(() => coupons.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("reservation_coupons_reservation_unique").on(
+      table.reservationId
+    ),
+  ]
 );

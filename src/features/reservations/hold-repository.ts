@@ -3,6 +3,13 @@ import {
   type MockRoomLockOperationContext,
 } from "@/features/availability";
 
+import { CouponCoversTotalError } from "@/features/coupons/coupon";
+import {
+  createMockCouponLedger,
+  getCanonicalMockCouponLedger,
+  type MockCouponLedger,
+} from "@/features/coupons/coupon-repository";
+
 import type { ReservationItemPricingResult } from "./pricing";
 
 /** One room's frozen line within a hold (mirrors `ReservationItemRecord`). */
@@ -43,6 +50,8 @@ export type ReservationHoldRecord = Readonly<{
 export type CreateHoldInput = Readonly<{
   checkIn: string;
   checkOut: string;
+  /** Normalized code; the adapter takes it and discounts the hold's total. */
+  couponCode?: string;
   expiresAt: Date;
   guestId: string;
   items: readonly ReservationItemPricingResult[];
@@ -96,7 +105,9 @@ export type HoldRepository<TContext> = Readonly<{
  * shared-`TContext` contract described on `HoldRepository`, only a
  * concrete instantiation of it.
  */
-export function createMockHoldRepository(): HoldRepository<MockRoomLockOperationContext> {
+export function createMockHoldRepository(
+  coupons: MockCouponLedger = createMockCouponLedger()
+): HoldRepository<MockRoomLockOperationContext> {
   const holdsById = new Map<string, ReservationHoldRecord>();
 
   return Object.freeze({
@@ -117,15 +128,26 @@ export function createMockHoldRepository(): HoldRepository<MockRoomLockOperation
           subtotalClp: item.totalClp,
         })
       );
+      const holdId = crypto.randomUUID();
+      let couponDiscountClp = 0;
+      if (input.couponCode) {
+        const stay = { checkOut: input.checkOut, netClp: input.totalClp };
+        if (coupons.quote(input.couponCode, stay) >= input.totalClp)
+          throw new CouponCoversTotalError();
+        couponDiscountClp = coupons.claim(input.couponCode, stay, {
+          holdExpiresAt: input.expiresAt,
+          holdId,
+        });
+      }
       const record: ReservationHoldRecord = Object.freeze({
         checkIn: input.checkIn,
         checkOut: input.checkOut,
         createdAt: new Date(),
         expiresAt: input.expiresAt,
         guestId: input.guestId,
-        id: crypto.randomUUID(),
+        id: holdId,
         items: Object.freeze(items),
-        totalClp: input.totalClp,
+        totalClp: input.totalClp - couponDiscountClp,
       });
 
       holdsById.set(record.id, record);
@@ -145,6 +167,7 @@ export function createMockHoldRepository(): HoldRepository<MockRoomLockOperation
     getHoldById: (id: string) => Promise.resolve(holdsById.get(id) ?? null),
     deleteHold: (context: MockRoomLockOperationContext, hold) => {
       holdsById.delete(hold.id);
+      coupons.releaseHold(hold.id);
       for (const item of hold.items) {
         context.removeOccupancy("hold", hold.id, item.roomId);
       }
@@ -168,7 +191,9 @@ export function getCanonicalMockHoldRepository(): HoldRepository<MockRoomLockOpe
   const scope = globalThis as typeof globalThis & {
     [canonicalMockHoldRepositoryKey]?: HoldRepository<MockRoomLockOperationContext>;
   };
-  return (scope[canonicalMockHoldRepositoryKey] ??= createMockHoldRepository());
+  return (scope[canonicalMockHoldRepositoryKey] ??= createMockHoldRepository(
+    getCanonicalMockCouponLedger()
+  ));
 }
 
 /**

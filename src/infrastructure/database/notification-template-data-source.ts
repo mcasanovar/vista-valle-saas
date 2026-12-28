@@ -70,6 +70,7 @@ export function createProductionNotificationTemplateDataSource(
         roomName: items[0]?.roomName ?? "Habitación",
         totalClp: reservation.totalClp,
         ...invoiceVatOf(reservation),
+        coupon: reservation.coupon,
       });
     },
     getReservationTelegramData: async (reservationId) => {
@@ -100,6 +101,7 @@ export function createProductionNotificationTemplateDataSource(
         publicId: reservation.publicId,
         totalClp: reservation.totalClp,
         ...invoiceVatOf(reservation),
+        coupon: reservation.coupon,
       });
     },
     getCompanyQuotationEmailData: (quotationId) =>

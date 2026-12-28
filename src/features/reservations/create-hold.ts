@@ -1,4 +1,5 @@
 import type { LodgingInterval, RoomLockGateway } from "@/features/availability";
+import { parseRequestedCouponCode } from "@/features/coupons/coupon";
 import type { RoomReadModel } from "@/features/rooms";
 
 import { assertGuestCountWithinCapacity } from "./capacity";
@@ -105,6 +106,9 @@ export async function createPaymentHold<TContext>(
   // outside the lock: a request that is invalid regardless of
   // availability should never contend for the room lock.
   const guest = parseGuestInput(guestCandidate);
+  const couponCode = parseRequestedCouponCode(
+    (guestCandidate as Record<string, unknown>).couponCode
+  );
   for (const room of rooms) {
     assertGuestCountWithinCapacity(room.guestCount ?? 1, room.capacity);
   }
@@ -123,6 +127,7 @@ export async function createPaymentHold<TContext>(
       const input: CreateHoldInput = {
         checkIn: interval.checkIn,
         checkOut: interval.checkOut,
+        couponCode,
         expiresAt: computeExpiresAt(now, holdDurationMinutes),
         guestId: persistedGuest.id,
         items: pricing.items,

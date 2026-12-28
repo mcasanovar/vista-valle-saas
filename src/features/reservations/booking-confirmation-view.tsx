@@ -37,6 +37,19 @@ export function BookingConfirmationView({
       label: "Modalidad de pago",
       value: paidOnline ? "Pagado en línea con Fintoc" : "Pagar al llegar",
     },
+    ...(confirmation.couponDiscountClp
+      ? [
+          {
+            icon: "TicketPercent" as const,
+            label: `Cupón ${confirmation.couponLabel ?? ""}`.trim(),
+            value: `-${new Intl.NumberFormat("es-CL", {
+              currency: "CLP",
+              maximumFractionDigits: 0,
+              style: "currency",
+            }).format(confirmation.couponDiscountClp)}`,
+          },
+        ]
+      : []),
   ];
 
   return (

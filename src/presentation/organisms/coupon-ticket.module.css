@@ -1,0 +1,415 @@
+/*
+ * The shared coupon page is its own world, apart from the site's light and
+ * dark themes: a clear night over the valley, and a printed ticket.
+ */
+.scene {
+  --night: #0b0f22;
+  --night-glow: #26305c;
+  --paper: #f7f0e1;
+  --ink: #241a12;
+  --ink-soft: #66533f;
+  --gold: #e6bd6a;
+  --clay: #9c4a22;
+
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.75rem;
+  overflow: hidden;
+  padding: 2.5rem 1.25rem 3rem;
+  background: radial-gradient(
+    120% 80% at 50% 12%,
+    var(--night-glow),
+    var(--night) 70%
+  );
+  color: var(--paper);
+  text-align: center;
+}
+
+.stars {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image:
+    radial-gradient(1px 1px at 20px 30px, #fff, transparent),
+    radial-gradient(1px 1px at 90px 110px, #fff9, transparent),
+    radial-gradient(1.5px 1.5px at 160px 60px, #ffe9b8, transparent),
+    radial-gradient(1px 1px at 230px 180px, #fffc, transparent),
+    radial-gradient(1px 1px at 300px 20px, #fff7, transparent);
+  background-size: 340px 260px;
+  animation: twinkle 7s ease-in-out infinite alternate;
+}
+
+.title {
+  max-width: 22ch;
+  font-family: var(--font-heading);
+  font-size: clamp(1.7rem, 6vw, 2.6rem);
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.stage {
+  width: min(100%, 21rem);
+  perspective: 1400px;
+}
+
+.tilt {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+  touch-action: pan-y;
+}
+
+.flipper {
+  display: grid;
+  cursor: pointer;
+  transform-style: preserve-3d;
+  transition: transform 900ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.flipped {
+  transform: rotateY(180deg);
+}
+
+.face {
+  position: relative;
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  backface-visibility: hidden;
+  color: var(--ink);
+  filter: drop-shadow(0 24px 32px rgb(0 0 0 / 0.5));
+}
+
+.back {
+  transform: rotateY(180deg);
+}
+
+/* The two halves are bitten at the joint, which draws the tear-off notches. */
+.main,
+.stub {
+  position: relative;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  border-radius: 1.25rem 1.25rem 0 0;
+  mask:
+    radial-gradient(0.9rem at bottom left, #0000 98%, #000) bottom left / 51%
+      100% no-repeat,
+    radial-gradient(0.9rem at bottom right, #0000 98%, #000) bottom right / 51%
+      100% no-repeat;
+}
+
+.stub {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  border-radius: 0 0 1.25rem 1.25rem;
+  padding: 1.4rem 1rem 1.25rem;
+  mask:
+    radial-gradient(0.9rem at top left, #0000 98%, #000) top left / 51% 100%
+      no-repeat,
+    radial-gradient(0.9rem at top right, #0000 98%, #000) top right / 51% 100%
+      no-repeat;
+}
+
+.stub::before {
+  position: absolute;
+  top: 0;
+  right: 1.4rem;
+  left: 1.4rem;
+  border-top: 2px dashed rgb(36 26 18 / 0.35);
+  content: "";
+}
+
+.photo {
+  position: relative;
+  height: 9.5rem;
+  overflow: hidden;
+}
+
+.photo img {
+  object-fit: cover;
+  animation: pan 18s ease-in-out infinite alternate;
+}
+
+.brand {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 1.6rem 1rem 0.6rem;
+  background: linear-gradient(transparent, rgb(20 12 6 / 0.85));
+  color: var(--paper);
+  font-family: var(--font-heading);
+  font-size: 1.35rem;
+  letter-spacing: 0.02em;
+}
+
+.offer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  padding: 1.25rem 1rem 1.6rem;
+}
+
+.value {
+  color: var(--clay);
+  font-family: var(--font-heading);
+  font-size: 5.5rem;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+}
+
+.valueLong {
+  font-size: 3.4rem;
+}
+
+.offerText {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.recipient {
+  margin-top: 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.code {
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.bars {
+  display: flex;
+  height: 2.25rem;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.bars span {
+  background: var(--ink);
+}
+
+.expiry {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.conditions {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.85rem;
+  padding: 1.75rem 1.4rem;
+  text-align: left;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.conditions h2 {
+  font-family: var(--font-heading);
+  font-size: 1.4rem;
+}
+
+.conditions ul {
+  display: grid;
+  gap: 0.6rem;
+  padding-left: 1.1rem;
+  list-style: disc;
+}
+
+/* Foil glint that follows the pointer or finger. */
+.sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: 1.25rem;
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+}
+
+.stamp {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  z-index: 3;
+  border: 4px solid var(--clay);
+  border-radius: 0.5rem;
+  padding: 0.25rem 1.25rem;
+  background: rgb(247 240 225 / 0.92);
+  color: var(--clay);
+  font-size: 1.9rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transform: translate(-50%, -50%) rotate(-12deg);
+}
+
+.spent .main,
+.spent .stub {
+  filter: grayscale(0.85);
+}
+
+.speck {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  z-index: 4;
+  width: 0.45rem;
+  height: 0.7rem;
+  border-radius: 1px;
+  background: var(--gold);
+  pointer-events: none;
+}
+
+.warning {
+  max-width: 34ch;
+  border: 1px dashed var(--gold);
+  border-radius: 0.75rem;
+  padding: 0.6rem 1rem;
+  color: var(--gold);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  max-width: 24rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.primary,
+.secondary {
+  display: inline-flex;
+  min-height: 2.875rem;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 0 1.4rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.primary {
+  width: 100%;
+  background: var(--gold);
+  color: var(--ink);
+}
+
+.secondary {
+  border: 1px solid rgb(247 240 225 / 0.45);
+  color: var(--paper);
+}
+
+.primary:focus-visible,
+.secondary:focus-visible {
+  outline: 3px solid var(--paper);
+  outline-offset: 3px;
+}
+
+.notice {
+  max-width: 32ch;
+  font-size: 0.95rem;
+}
+
+@media (min-width: 48rem) {
+  .stage {
+    width: min(100%, 46rem);
+  }
+
+  .face {
+    min-height: 21rem;
+    flex-direction: row;
+  }
+
+  .main {
+    flex-direction: row;
+    border-radius: 1.25rem 0 0 1.25rem;
+    mask:
+      radial-gradient(0.9rem at top right, #0000 98%, #000) top right / 100% 51%
+        no-repeat,
+      radial-gradient(0.9rem at bottom right, #0000 98%, #000) bottom right /
+        100% 51% no-repeat;
+  }
+
+  .photo {
+    width: 45%;
+    height: auto;
+  }
+
+  .stub {
+    width: 16rem;
+    border-radius: 0 1.25rem 1.25rem 0;
+    mask:
+      radial-gradient(0.9rem at top left, #0000 98%, #000) top left / 100% 51%
+        no-repeat,
+      radial-gradient(0.9rem at bottom left, #0000 98%, #000) bottom left / 100%
+        51% no-repeat;
+  }
+
+  .stub::before {
+    top: 1.4rem;
+    right: auto;
+    bottom: 1.4rem;
+    left: 0;
+    border-top: 0;
+    border-left: 2px dashed rgb(36 26 18 / 0.35);
+  }
+
+  .conditions {
+    padding: 2rem 2.25rem;
+  }
+}
+
+@keyframes twinkle {
+  from {
+    opacity: 0.45;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pan {
+  from {
+    object-position: 20% 60%;
+  }
+
+  to {
+    object-position: 75% 60%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stars,
+  .photo img {
+    animation: none;
+  }
+
+  .flipper {
+    transition: none;
+  }
+}

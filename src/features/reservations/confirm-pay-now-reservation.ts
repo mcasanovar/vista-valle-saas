@@ -99,6 +99,7 @@ export async function confirmPayNowReservationFromHold<TContext>(
             roomId: item.roomId,
             totalClp: item.subtotalClp,
           })),
+          holdId: hold.id,
           paymentExternalReference,
           paymentId,
           paymentProvider,
