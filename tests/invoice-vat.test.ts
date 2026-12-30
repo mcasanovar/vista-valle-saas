@@ -14,6 +14,7 @@ import {
   editReservationInvoice,
   invoiceAmountsOf,
   transitionReservationState,
+  uncollectedVatClp,
 } from "@/features/reservations";
 import { renderNewReservationTelegramMessage } from "@/features/notifications/telegram-message-renderer";
 
@@ -100,6 +101,64 @@ describe("invoice IVA", () => {
     await setInvoice(true);
 
     expect((await pending())?.amountClp).toBe(19_000);
+  });
+
+  it("collects the net value plus the IVA when the invoice is added before the payment", async () => {
+    const { reservation, reservationRepository, setInvoice } = await setUp();
+    await setInvoice(true);
+
+    const collected =
+      await reservationRepository.approvePayAtPropertyPayment!(reservation.id);
+
+    expect(collected.amountClp).toBe(119_000);
+  });
+
+  it("collects only the IVA when the net value was already paid", async () => {
+    const { reservation, reservationRepository, setInvoice } = await setUp();
+    await reservationRepository.approvePayAtPropertyPayment!(reservation.id);
+    await setInvoice(true);
+
+    const collected =
+      await reservationRepository.approvePayAtPropertyPayment!(reservation.id);
+
+    expect(collected.amountClp).toBe(19_000);
+    expect(
+      await reservationRepository.getApprovedPaymentsTotalClp!(reservation.id)
+    ).toBe(119_000);
+  });
+
+  it("knows how much of the IVA the approved payments do not cover yet", () => {
+    expect(uncollectedVatClp(100_000, 0)).toBe(19_000);
+    expect(uncollectedVatClp(100_000, 100_000)).toBe(19_000);
+    expect(uncollectedVatClp(100_000, 110_000)).toBe(9_000);
+    expect(uncollectedVatClp(100_000, 119_000)).toBe(0);
+    expect(uncollectedVatClp(100_000, 150_000)).toBe(0);
+  });
+
+  it("counts every invoice's IVA once in the period's total earned", () => {
+    const base = {
+      checkIn: "2026-10-05",
+      checkOut: "2026-10-08",
+      origin: "website" as const,
+      roomId: "room-a",
+      status: "confirmed" as const,
+    };
+    const approved = (amountClp: number) =>
+      [{ amountClp, status: "approved" as const }];
+    const summary = aggregateMockMonthlySummary(
+      [
+        { ...base, id: "no-invoice", payments: approved(50_000) },
+        { ...base, id: "paid-with-iva", invoicedNetClp: 100_000, payments: approved(119_000) },
+        { ...base, id: "paid-net-only", invoicedNetClp: 200_000, payments: approved(200_000) },
+        { ...base, id: "unpaid", invoicedNetClp: 10_000, payments: [] },
+        { ...base, id: "cancelled", invoicedNetClp: 70_000, payments: [], status: "cancelled" },
+      ],
+      [],
+      { from: "2026-10-01", to: "2026-10-31" }
+    );
+    expect(summary.approvedRevenueClp).toBe(369_000);
+    // Plus the 38.000 and 1.900 of IVA that no payment includes yet.
+    expect(summary.totalEarnedClp).toBe(408_900);
   });
 
   it("accepts an invoice on a completed reservation", async () => {
