@@ -13,6 +13,7 @@
 ## 3. Verificación
 
 - [x] 3.1 Pruebas del listado, del detalle, de la acción de factura, del total ganado y del cobro.
-- [ ] 3.2 Ejecutar `npm run typecheck`, `npm run lint`, `npm run test:unit` y `npm run build:test`.
+- [x] 3.2 Ejecutar `npm run typecheck`, `npm run lint`, `npm run test:unit` y `npm run build:test`.
+  - `typecheck` y `build:test` correctos. `lint`: los mismos 31 errores y 10 avisos que `dev`, todos previos a este cambio. `test:unit`: 1202 pasan, 20 omitidas y 8 fallan, las mismas 8 que en `dev` (disponibilidad y pre-reserva). Integración con PostgreSQL local: la consulta del total ganado pasa; el resto falla igual que en `dev`.
 - [ ] 3.3 Ejecutar `openspec validate --change show-invoice-amounts-in-reservations --strict`.
 - [ ] 3.4 Prueba en la vista previa: agregar factura a una reserva y revisar detalle, listado, monto del cobro y resumen.

@@ -161,6 +161,43 @@ describe("invoice IVA", () => {
     expect(summary.totalEarnedClp).toBe(408_900);
   });
 
+  it("raises the total earned by the IVA when the invoice comes after the payment, and keeps it once that IVA is collected", async () => {
+    const { reservation, reservationRepository, setInvoice } = await setUp();
+    const totalEarned = async () => {
+      const [current, approvedClp] = await Promise.all([
+        reservationRepository.getReservationById(reservation.id),
+        reservationRepository.getApprovedPaymentsTotalClp!(reservation.id),
+      ]);
+      return aggregateMockMonthlySummary(
+        [
+          {
+            checkIn: current!.checkIn,
+            checkOut: current!.checkOut,
+            id: current!.id,
+            ...(current!.invoiceRequest
+              ? { invoicedNetClp: current!.totalClp }
+              : {}),
+            origin: "website",
+            payments: [{ amountClp: approvedClp, status: "approved" }],
+            roomId: ROOM.id,
+            status: "confirmed",
+          },
+        ],
+        [],
+        { from: "2026-10-01", to: "2026-10-31" }
+      ).totalEarnedClp;
+    };
+
+    await reservationRepository.approvePayAtPropertyPayment!(reservation.id);
+    expect(await totalEarned()).toBe(100_000);
+
+    await setInvoice(true);
+    expect(await totalEarned()).toBe(119_000);
+
+    await reservationRepository.approvePayAtPropertyPayment!(reservation.id);
+    expect(await totalEarned()).toBe(119_000);
+  });
+
   it("accepts an invoice on a completed reservation", async () => {
     const { pending, reservation, reservationRepository, setInvoice } =
       await setUp();
