@@ -258,5 +258,68 @@ if (!enabled) {
         summary.dailySales.find((day) => day.day === "2033-02-25")
       ).toMatchObject({ amountClp: 90_000 });
     });
+
+    it("counts every invoice's IVA once in the total earned", async () => {
+      const invoicedGuestId = "00000000-0000-4000-8000-000000000805";
+      await db.insert(guests).values({
+        email: "dashboard-summary-invoice@example.test",
+        firstName: "Fac",
+        id: invoicedGuestId,
+        lastName: "Tura",
+        phone: "+56 9 5555 5556",
+      });
+      const insertInvoiced = async (
+        slug: string,
+        checkIn: string,
+        checkOut: string,
+        totalClp: number,
+        approvedAmountsClp: readonly number[]
+      ) => {
+        const [reservation] = await db
+          .insert(reservations)
+          .values({
+            checkIn,
+            checkOut,
+            guestId: invoicedGuestId,
+            invoiceBusinessActivity: "Comercio",
+            invoiceEmail: "facturacion@example.test",
+            invoiceName: "Empresa SpA",
+            invoicePhone: "+56 9 1111 2222",
+            invoiceRequested: true,
+            invoiceRut: "76086428-5",
+            origin: "whatsapp",
+            paymentMode: "pay_at_property",
+            publicId: `VV-summary-invoice-${slug}`,
+            status: "confirmed",
+            totalClp,
+          })
+          .returning();
+        for (const [index, amountClp] of approvedAmountsClp.entries()) {
+          await db.insert(payments).values({
+            amountClp,
+            externalReference: `summary-invoice-${slug}-${index}`,
+            mode: "pay_at_property",
+            provider: "pay_at_property",
+            receivedAt: new Date(),
+            reservationId: reservation!.id,
+            status: "approved",
+          });
+        }
+      };
+      await insertInvoiced("net", "2033-03-01", "2033-03-02", 100_000, [100_000]);
+      await insertInvoiced("iva", "2033-03-03", "2033-03-04", 200_000, [238_000]);
+      await insertInvoiced("two", "2033-03-05", "2033-03-06", 50_000, [50_000, 9_500]);
+      await insertInvoiced("unpaid", "2033-03-07", "2033-03-08", 10_000, []);
+
+      const summary = await getAdminDashboardMonthlySummary(db, {
+        from: "2033-03-01",
+        to: "2033-03-31",
+      });
+
+      expect(summary.approvedRevenueClp).toBe(397_500);
+      expect(summary.invoiceVatClp).toBe(68_400);
+      // Plus the 19.000 and 1.900 of IVA that no payment includes yet.
+      expect(summary.totalEarnedClp).toBe(418_400);
+    });
   });
 }

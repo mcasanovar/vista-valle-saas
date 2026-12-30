@@ -284,3 +284,35 @@ describe("origin correction in the detail (task 7.5)", () => {
     ).toContain("booking");
   });
 });
+
+describe("invoice amounts in the detail", () => {
+  it("shows net, IVA and total with IVA when the reservation requires an invoice", async () => {
+    await renderDetail({
+      invoiceRequest: {
+        businessActivity: "Comercio",
+        email: "facturacion@example.com",
+        name: "Empresa SpA",
+        phone: "+56 9 1111 2222",
+        rut: "76086428-5",
+      },
+      totalClp: 100_000,
+    });
+    expect(screen.getByText("Total neto").parentElement).toHaveTextContent(
+      "$100.000"
+    );
+    expect(screen.getByText("IVA (19 %)").parentElement).toHaveTextContent(
+      "$19.000"
+    );
+    expect(
+      screen.getByText("Total con factura").parentElement
+    ).toHaveTextContent("$119.000");
+  });
+
+  it("shows only the total otherwise", async () => {
+    await renderDetail();
+    expect(screen.getByText("Total").parentElement).toHaveTextContent(
+      "$120.000"
+    );
+    expect(screen.queryByText("IVA (19 %)")).not.toBeInTheDocument();
+  });
+});

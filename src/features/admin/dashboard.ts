@@ -13,7 +13,7 @@ import type {
   ReservationOrigin,
   ReservationStatus,
 } from "@/features/reservations";
-import { invoiceAmountsOf } from "@/features/reservations";
+import { invoiceAmountsOf, uncollectedVatClp } from "@/features/reservations";
 import {
   allOrigins,
   daysBetweenInclusive,
@@ -40,6 +40,7 @@ import { requireAdministrator } from "@/infrastructure/auth/authorization";
 export type AdminDashboardKpis = Readonly<{
   approvedRevenueClp: number;
   invoiceVatClp: number;
+  totalEarnedClp: number;
   validReservationCount: number;
   occupancyPercentage: number;
   openAlerts: number;
@@ -333,6 +334,15 @@ export function aggregateMockMonthlySummary(
     noShowReservationCount: inRange.filter((row) => row.status === "no_show")
       .length,
     roomOccupancy: Object.freeze(roomOccupancy),
+    totalEarnedClp: validReservations.reduce(
+      (total, row) =>
+        total +
+        approvedAmount(row) +
+        (row.invoicedNetClp === undefined
+          ? 0
+          : uncollectedVatClp(row.invoicedNetClp, approvedAmount(row))),
+      0
+    ),
     validReservationCount: validReservations.length,
   });
 }
@@ -387,6 +397,7 @@ function toSummary(
       invoiceVatClp: core.invoiceVatClp,
       occupancyPercentage: averageOccupancy(core.roomOccupancy),
       openAlerts,
+      totalEarnedClp: core.totalEarnedClp,
       validReservationCount: core.validReservationCount,
     }),
     noShowReservationCount: core.noShowReservationCount,

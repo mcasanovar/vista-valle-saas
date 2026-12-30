@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 
 import type { ReservationOrigin } from "@/features/reservations";
-import { invoiceAmountsOf } from "@/features/reservations";
+import { invoiceAmountsOf, uncollectedVatClp } from "@/features/reservations";
 import { payments, reservationItems, reservations, rooms } from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
 
@@ -50,6 +50,8 @@ export type AdminDashboardDailySales = Readonly<{
 
 export type AdminDashboardMonthlySummary = Readonly<{
   approvedRevenueClp: number;
+  /** Approved revenue plus the IVA of invoiced reservations it does not include yet, so every invoice's IVA counts once. */
+  totalEarnedClp: number;
   /** IVA of the valid reservations checking in during the period that require an invoice, paid or not. */
   invoiceVatClp: number;
   validReservationCount: number;
@@ -115,15 +117,20 @@ async function queryReservationCountsAndRevenue(
         )
       ),
     db
-      .select({ totalClp: reservations.totalClp })
+      .select({
+        approvedClp: sql<number>`coalesce(sum(${payments.amountClp}) filter (where ${payments.status} = 'approved'), 0)::int`,
+        totalClp: reservations.totalClp,
+      })
       .from(reservations)
+      .leftJoin(payments, eq(payments.reservationId, reservations.id))
       .where(
         and(
           checkInInRange,
           eq(reservations.invoiceRequested, true),
           inArray(reservations.status, validStatuses)
         )
-      ),
+      )
+      .groupBy(reservations.id),
   ]);
 
   const validReservationCount = statusRows
@@ -134,8 +141,10 @@ async function queryReservationCountsAndRevenue(
   const noShowReservationCount =
     statusRows.find((row) => row.status === "no_show")?.count ?? 0;
 
+  const approvedRevenueClp = revenueRow?.approvedRevenueClp ?? 0;
+
   return {
-    approvedRevenueClp: revenueRow?.approvedRevenueClp ?? 0,
+    approvedRevenueClp,
     cancelledReservationCount,
     // Summed per reservation with the same rounding every other screen uses.
     invoiceVatClp: invoicedRows.reduce(
@@ -143,6 +152,10 @@ async function queryReservationCountsAndRevenue(
       0
     ),
     noShowReservationCount,
+    totalEarnedClp: invoicedRows.reduce(
+      (total, row) => total + uncollectedVatClp(row.totalClp, row.approvedClp),
+      approvedRevenueClp
+    ),
     validReservationCount,
   };
 }

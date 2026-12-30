@@ -282,6 +282,7 @@ const emptySummary: AdminDashboardSummary = {
   kpis: {
     approvedRevenueClp: 0,
     invoiceVatClp: 0,
+    totalEarnedClp: 0,
     validReservationCount: 0,
     occupancyPercentage: 0,
     openAlerts: 0,
@@ -342,6 +343,26 @@ describe("admin dashboard view", () => {
     expect(
       screen.getByText("Valle").closest("li")
     ).toHaveTextContent("0%");
+  });
+
+  it("shows the total earned with the IVA of the invoices included", () => {
+    render(
+      <AdminDashboardView
+        initialPeriod={initialPeriod}
+        initialSummary={{
+          ...emptySummary,
+          kpis: {
+            ...emptySummary.kpis,
+            approvedRevenueClp: 100_000,
+            invoiceVatClp: 19_000,
+            totalEarnedClp: 119_000,
+          },
+        }}
+      />
+    );
+    expect(screen.getByText("Total ganado").closest("article")).toHaveTextContent(
+      currency.format(119_000)
+    );
   });
 
   it("requests the newly selected year and shows shimmer while it loads", async () => {
