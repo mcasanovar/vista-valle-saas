@@ -311,15 +311,20 @@ if (!enabled) {
       await insertInvoiced("two", "2033-03-05", "2033-03-06", 50_000, [50_000, 9_500]);
       await insertInvoiced("unpaid", "2033-03-07", "2033-03-08", 10_000, []);
 
-      const summary = await getAdminDashboardMonthlySummary(db, {
-        from: "2033-03-01",
-        to: "2033-03-31",
-      });
+      await insertInvoiced("before", "2033-02-28", "2033-03-01", 30_000, [30_000]);
+
+      const summary = await getAdminDashboardMonthlySummary(
+        db,
+        { from: "2033-03-01", to: "2033-03-31" },
+        { from: "2033-02-01", to: "2033-02-28" }
+      );
 
       expect(summary.approvedRevenueClp).toBe(397_500);
       expect(summary.invoiceVatClp).toBe(68_400);
       // Plus the 19.000 and 1.900 of IVA that no payment includes yet.
       expect(summary.totalEarnedClp).toBe(418_400);
+      // February's invoice only counts for the IVA paid in March.
+      expect(summary.vatByMonthClp).toEqual({ "2033-02": 5_700 });
     });
   });
 }

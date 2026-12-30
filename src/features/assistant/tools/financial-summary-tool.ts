@@ -21,7 +21,10 @@ const schema = z.object({
 export type FinancialSummaryToolInput = z.infer<typeof schema>;
 
 export type FinancialSummaryToolResult =
-  | Readonly<{ success: true; summary: AdminDashboardSummary }>
+  | Readonly<{
+      success: true;
+      summary: Omit<AdminDashboardSummary, "cashFlow">;
+    }>
   | Readonly<{ code: "unavailable"; message: string; success: false }>;
 
 /**
@@ -47,7 +50,9 @@ export function createFinancialSummaryTool(): AssistantToolDefinition<
           success: false as const,
         });
       }
-      return Object.freeze({ success: true as const, summary });
+      // The expenses typed by the administrator stay out of the model provider.
+      const { cashFlow: _cashFlow, ...figures } = summary;
+      return Object.freeze({ success: true as const, summary: figures });
     },
     lane: "read",
     name: "resumen_financiero",

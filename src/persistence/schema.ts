@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
   varchar,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -90,6 +91,11 @@ export const operationalAlertKindEnum = pgEnum("operational_alert_kind", [
 export const couponDiscountTypeEnum = pgEnum("coupon_discount_type", [
   "percent",
   "amount",
+]);
+export const cashFlowCategoryEnum = pgEnum("cash_flow_category", [
+  "variable",
+  "fixed",
+  "financial",
 ]);
 
 export const rooms = pgTable(
@@ -952,6 +958,81 @@ export const reservationCoupons = pgTable(
   (table) => [
     uniqueIndex("reservation_coupons_reservation_unique").on(
       table.reservationId
+    ),
+  ]
+);
+
+/**
+ * Expenses of the monthly cash flow (`add-admin-cash-flow`), entered by hand.
+ * Months are stored as their first day. A variable or fixed expense counts for
+ * one month; a financial one is a loan installment and counts from
+ * `starts_month` until `ends_month`, or indefinitely while it is null.
+ */
+export const cashFlowExpenses = pgTable(
+  "cash_flow_expenses",
+  {
+    id: id(),
+    category: cashFlowCategoryEnum("category").notNull(),
+    description: varchar("description", { length: 80 }).notNull(),
+    amountClp: integer("amount_clp").notNull(),
+    startsMonth: date("starts_month", { mode: "string" }).notNull(),
+    endsMonth: date("ends_month", { mode: "string" }),
+    /** Previous month's fixed expense it was copied from, so it is copied once. */
+    copiedFromId: uuid("copied_from_id").references(
+      (): AnyPgColumn => cashFlowExpenses.id,
+      { onDelete: "set null" }
+    ),
+    createdByUserId: uuid("created_by_user_id").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("cash_flow_expenses_months_idx").on(
+      table.startsMonth,
+      table.endsMonth
+    ),
+    uniqueIndex("cash_flow_expenses_copy_unique").on(
+      table.copiedFromId,
+      table.startsMonth
+    ),
+    check("cash_flow_expenses_amount_positive", sql`${table.amountClp} > 0`),
+    check(
+      "cash_flow_expenses_first_day_of_month",
+      sql`extract(day from ${table.startsMonth}) = 1 AND (${table.endsMonth} IS NULL OR extract(day from ${table.endsMonth}) = 1)`
+    ),
+    check(
+      "cash_flow_expenses_months_valid",
+      sql`${table.endsMonth} >= ${table.startsMonth}`
+    ),
+    check(
+      "cash_flow_expenses_only_financial_repeats",
+      sql`${table.category} = 'financial' OR (${table.endsMonth} IS NOT NULL AND ${table.endsMonth} = ${table.startsMonth})`
+    ),
+  ]
+);
+
+/**
+ * IVA the administrator set by hand for a month of the cash flow, instead of
+ * the calculated one. The month is the one it is paid in, stored as its first
+ * day; without a row, the calculated amount applies.
+ */
+export const cashFlowVatAmounts = pgTable(
+  "cash_flow_vat_amounts",
+  {
+    month: date("month", { mode: "string" }).primaryKey(),
+    amountClp: integer("amount_clp").notNull(),
+    updatedByUserId: uuid("updated_by_user_id").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    check(
+      "cash_flow_vat_amounts_amount_non_negative",
+      sql`${table.amountClp} >= 0`
+    ),
+    check(
+      "cash_flow_vat_amounts_first_day_of_month",
+      sql`extract(day from ${table.month}) = 1`
     ),
   ]
 );

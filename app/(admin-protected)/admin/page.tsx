@@ -1,5 +1,12 @@
 import { AdminDashboardView } from "@/features/admin/admin-dashboard-view";
 import {
+  copyFixedCashFlowExpensesAction,
+  removeCashFlowExpenseAction,
+  restoreCashFlowVatAction,
+  saveCashFlowExpenseAction,
+  saveCashFlowVatAction,
+} from "@/features/admin/cash-flow-expense-actions";
+import {
   getAdminDashboardSummary,
   resolveAdminDashboardPeriod,
 } from "@/features/admin/dashboard";
@@ -18,6 +25,16 @@ export default async function AdminTechnicalPage({
   const summary = await getAdminDashboardSummary(period);
 
   return (
-    <AdminDashboardView initialPeriod={period} initialSummary={summary} />
+    <AdminDashboardView
+      cashFlowActions={{
+        copyFixed: copyFixedCashFlowExpensesAction,
+        remove: removeCashFlowExpenseAction,
+        restoreVat: restoreCashFlowVatAction,
+        save: saveCashFlowExpenseAction,
+        saveVat: saveCashFlowVatAction,
+      }}
+      initialPeriod={period}
+      initialSummary={summary}
+    />
   );
 }

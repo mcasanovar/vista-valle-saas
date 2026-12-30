@@ -118,6 +118,8 @@ describe("admin dashboard aggregate", () => {
   it("calculates mock KPIs and monthly breakdowns for the requested month", async () => {
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => alerts,
+      listCashFlowExpenses: async () => [],
+      listManualVat: async () => [],
       listMonthlyLedger: () => ledger,
       listRecentReservations: () => recentReservations,
       listRooms: () => rooms,
@@ -165,6 +167,8 @@ describe("admin dashboard aggregate", () => {
   it("defaults to the current calendar month when none is requested", async () => {
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => [],
+      listCashFlowExpenses: async () => [],
+      listManualVat: async () => [],
       listMonthlyLedger: () => [],
       listRecentReservations: () => [],
       listRooms: () => [],
@@ -211,6 +215,8 @@ describe("admin dashboard aggregate", () => {
     ];
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => [],
+      listCashFlowExpenses: async () => [],
+      listManualVat: async () => [],
       listMonthlyLedger: () => yearLedger,
       listRecentReservations: () => [],
       listRooms: () => rooms,
@@ -275,7 +281,16 @@ describe("yearRange", () => {
   });
 });
 
+const cashFlowActions = {
+  copyFixed: vi.fn(),
+  remove: vi.fn(),
+  restoreVat: vi.fn(),
+  save: vi.fn(),
+  saveVat: vi.fn(),
+};
+
 const emptySummary: AdminDashboardSummary = {
+  cashFlow: { currentMonth: "2026-10", expenses: [], vat: [], vatEditable: true },
   cancelledReservationCount: 0,
   channelBreakdown: [],
   dailySales: [],
@@ -331,6 +346,7 @@ describe("admin dashboard view", () => {
   it("shows a channel's amount and reservation count together, and keeps a room with no occupancy visible", () => {
     render(
       <AdminDashboardView
+        cashFlowActions={cashFlowActions}
         initialPeriod={initialPeriod}
         initialSummary={filledSummary}
       />
@@ -348,6 +364,7 @@ describe("admin dashboard view", () => {
   it("shows the total earned with the IVA of the invoices included", () => {
     render(
       <AdminDashboardView
+        cashFlowActions={cashFlowActions}
         initialPeriod={initialPeriod}
         initialSummary={{
           ...emptySummary,
@@ -376,6 +393,7 @@ describe("admin dashboard view", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(
       <AdminDashboardView
+        cashFlowActions={cashFlowActions}
         initialPeriod={initialPeriod}
         initialSummary={emptySummary}
       />
@@ -406,6 +424,7 @@ describe("admin dashboard view", () => {
     const user = userEvent.setup();
     render(
       <AdminDashboardView
+        cashFlowActions={cashFlowActions}
         initialPeriod={initialPeriod}
         initialSummary={emptySummary}
       />
@@ -440,12 +459,17 @@ describe("admin dashboard view", () => {
 
   it("explains unavailable and empty summary states", () => {
     const { unmount } = render(
-      <AdminDashboardView initialPeriod={initialPeriod} initialSummary={null} />
+      <AdminDashboardView
+        cashFlowActions={cashFlowActions}
+        initialPeriod={initialPeriod}
+        initialSummary={null}
+      />
     );
     expect(screen.getByRole("status")).toHaveTextContent("no está disponible");
     unmount();
     render(
       <AdminDashboardView
+        cashFlowActions={cashFlowActions}
         initialPeriod={initialPeriod}
         initialSummary={emptySummary}
       />
@@ -462,6 +486,7 @@ describe("admin dashboard view", () => {
   it("labels KPIs and the sales chart for the year when no month is selected", () => {
     render(
       <AdminDashboardView
+        cashFlowActions={cashFlowActions}
         initialPeriod={{ month: null, year: 2026 }}
         initialSummary={yearSummary}
       />
@@ -486,6 +511,7 @@ describe("admin dashboard view", () => {
     );
     render(
       <AdminDashboardView
+        cashFlowActions={cashFlowActions}
         initialPeriod={initialPeriod}
         initialSummary={emptySummary}
       />
