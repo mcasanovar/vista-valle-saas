@@ -27,9 +27,15 @@ import type {
   AdminDashboardSummary,
   AdminRecentReservation,
 } from "@/features/admin/dashboard";
+import type { CashFlowExpense } from "@/features/admin/cash-flow";
+import {
+  CashFlowSection,
+  type CashFlowActions,
+} from "@/features/admin/cash-flow-section";
 import { originIcons, originLabels } from "@/features/admin/origin-icon";
 
 type Props = Readonly<{
+  cashFlowActions: CashFlowActions;
   initialSummary: AdminDashboardSummary | null;
   initialPeriod: AdminDashboardPeriod;
 }>;
@@ -589,8 +595,17 @@ function RecentReservations({
 }
 
 function SummaryContent({
+  cashFlowActions,
+  onExpensesChange,
   summary,
-}: Readonly<{ summary: AdminDashboardSummary }>) {
+}: Readonly<{
+  cashFlowActions: CashFlowActions;
+  onExpensesChange: (
+    month: string,
+    expenses: readonly CashFlowExpense[]
+  ) => void;
+  summary: AdminDashboardSummary;
+}>) {
   const periodNoun = summary.period.month ? "mes" : "año";
   const cards = [
     {
@@ -693,11 +708,23 @@ function SummaryContent({
         </div>
         <RecentReservations rows={summary.recentReservations} />
       </section>
+      <CashFlowSection
+        actions={cashFlowActions}
+        data={summary.cashFlow}
+        earnedClp={summary.kpis.totalEarnedClp}
+        onExpensesChange={onExpensesChange}
+        period={summary.period}
+        vatClp={summary.kpis.invoiceVatClp}
+      />
     </>
   );
 }
 
-export function AdminDashboardView({ initialSummary, initialPeriod }: Props) {
+export function AdminDashboardView({
+  cashFlowActions,
+  initialSummary,
+  initialPeriod,
+}: Props) {
   const [period, setPeriod] = useState(initialPeriod);
   const [summary, setSummary] = useState(initialSummary);
   const [loading, setLoading] = useState(false);
@@ -721,6 +748,17 @@ export function AdminDashboardView({ initialSummary, initialPeriod }: Props) {
   };
 
   const refresh = () => load(period);
+
+  // Ignored when another period was loaded while the expense was being saved.
+  const changeExpenses = (
+    month: string,
+    expenses: readonly CashFlowExpense[]
+  ) =>
+    setSummary((current) =>
+      current?.cashFlow && current.period.month === month
+        ? { ...current, cashFlow: { ...current.cashFlow, expenses } }
+        : current
+    );
 
   const changePeriod = (nextPeriod: AdminDashboardPeriod) => {
     setPeriod(nextPeriod);
@@ -818,7 +856,11 @@ export function AdminDashboardView({ initialSummary, initialPeriod }: Props) {
       {loading ? (
         <DashboardSkeleton />
       ) : summary ? (
-        <SummaryContent summary={summary} />
+        <SummaryContent
+          cashFlowActions={cashFlowActions}
+          onExpensesChange={changeExpenses}
+          summary={summary}
+        />
       ) : (
         <p
           role="status"

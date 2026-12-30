@@ -36,6 +36,10 @@ import { listAdminReservations } from "@/infrastructure/database/admin-reservati
 import { createProductionDatabase } from "@/infrastructure/database/client";
 import { createDatabaseBoundary } from "@/infrastructure/database/server";
 import { requireAdministrator } from "@/infrastructure/auth/authorization";
+import { captureServerException } from "@/infrastructure/observability/sentry";
+
+import type { CashFlowData, CashFlowExpense } from "./cash-flow";
+import { getCashFlowExpenseRepository } from "./cash-flow-source";
 
 export type AdminDashboardKpis = Readonly<{
   approvedRevenueClp: number;
@@ -73,6 +77,8 @@ export type AdminDashboardSummary = Readonly<{
   channelBreakdown: readonly AdminDashboardChannelBreakdown[];
   roomOccupancy: readonly AdminDashboardRoomOccupancy[];
   dailySales: readonly AdminDashboardDailySales[];
+  /** Expenses of the period's cash flow; `null` when they could not be loaded. */
+  cashFlow: CashFlowData | null;
   /** Global, newest-first - not scoped to `month` (see proposal.md). */
   recentReservations: readonly AdminRecentReservation[];
 }>;
@@ -368,8 +374,36 @@ const defaultMockLedger: readonly MockDashboardReservation[] = Object.freeze([
   }),
 ]);
 
+type ListCashFlowExpenses = (
+  from: string,
+  to: string
+) => Promise<readonly CashFlowExpense[]>;
+
+/**
+ * A failure here only leaves the cash flow out: the rest of the summary stays
+ * available, and no profit is shown over expenses that could not be read.
+ */
+async function loadCashFlow(
+  period: AdminDashboardPeriod,
+  listExpenses: ListCashFlowExpenses
+): Promise<CashFlowData | null> {
+  try {
+    return Object.freeze({
+      currentMonth: currentMonth(),
+      expenses: await listExpenses(
+        period.month ?? `${period.year}-01`,
+        period.month ?? `${period.year}-12`
+      ),
+    });
+  } catch (error) {
+    await captureServerException("cash_flow.expenses_load_failed", error);
+    return null;
+  }
+}
+
 type AdminDashboardDependencies = Readonly<{
   listAlerts: () => Promise<readonly OperationalAlert[]>;
+  listCashFlowExpenses: ListCashFlowExpenses;
   listMonthlyLedger: () => readonly MockDashboardReservation[];
   listRecentReservations: () => readonly AdminReservation[];
   listRooms: () => readonly MockDashboardRoom[];
@@ -377,6 +411,8 @@ type AdminDashboardDependencies = Readonly<{
 
 const dashboardDependencies: AdminDashboardDependencies = Object.freeze({
   listAlerts: async () => (await getOperationalAlerts()) ?? [],
+  listCashFlowExpenses: (from, to) =>
+    getCashFlowExpenseRepository().listBetween(from, to),
   listMonthlyLedger: () => defaultMockLedger,
   listRecentReservations: () => getAdminReservationSource()?.list() ?? [],
   listRooms: () => [defaultMockRoom],
@@ -386,9 +422,11 @@ function toSummary(
   period: AdminDashboardPeriod,
   core: MonthlySummaryCore,
   openAlerts: number,
-  recentReservations: readonly AdminRecentReservation[]
+  recentReservations: readonly AdminRecentReservation[],
+  cashFlow: CashFlowData | null
 ): AdminDashboardSummary {
   return Object.freeze({
+    cashFlow,
     cancelledReservationCount: core.cancelledReservationCount,
     channelBreakdown: core.channelBreakdown,
     dailySales: core.dailySales,
@@ -420,10 +458,11 @@ export function createAdminDashboardSource(
       period: AdminDashboardPeriod = resolveAdminDashboardPeriod(),
       recentLimit = 5
     ): Promise<AdminDashboardSummary> => {
-      const [core, alerts, recent] = await Promise.all([
+      const [core, alerts, recent, cashFlow] = await Promise.all([
         getAdminDashboardMonthlySummary(db, periodRange(period)),
         getOperationalAlerts(),
         listAdminReservations(db, { page: 1, pageSize: recentLimit }),
+        loadCashFlow(period, dependencies.listCashFlowExpenses),
       ]);
 
       return toSummary(
@@ -443,7 +482,8 @@ export function createAdminDashboardSource(
               status: row.status,
             })
           )
-        )
+        ),
+        cashFlow
       );
     };
 
@@ -456,7 +496,7 @@ export function createAdminDashboardSource(
     period: AdminDashboardPeriod = resolveAdminDashboardPeriod(),
     recentLimit = 5
   ): Promise<AdminDashboardSummary> => {
-    const [core, alerts] = await Promise.all([
+    const [core, alerts, cashFlow] = await Promise.all([
       Promise.resolve(
         aggregateMockMonthlySummary(
           dependencies.listMonthlyLedger(),
@@ -465,6 +505,7 @@ export function createAdminDashboardSource(
         )
       ),
       dependencies.listAlerts(),
+      loadCashFlow(period, dependencies.listCashFlowExpenses),
     ]);
 
     return toSummary(
@@ -474,7 +515,8 @@ export function createAdminDashboardSource(
       selectRecentAdminReservations(
         dependencies.listRecentReservations(),
         recentLimit
-      )
+      ),
+      cashFlow
     );
   };
 
