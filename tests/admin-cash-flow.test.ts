@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { captureServerException, repositoryRef, requireAdministrator } =
+const { captureServerException, repositoryRef, requireAdministrator, vatRef } =
   vi.hoisted(() => ({
     captureServerException: vi.fn(),
     repositoryRef: { current: undefined as unknown },
     requireAdministrator: vi.fn(),
+    vatRef: { current: undefined as unknown },
   }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -16,6 +17,7 @@ vi.mock("@/infrastructure/observability/sentry", () => ({
 }));
 vi.mock("@/features/admin/cash-flow-source", () => ({
   getCashFlowExpenseRepository: () => repositoryRef.current,
+  getCashFlowVatRepository: () => vatRef.current,
 }));
 
 import {
@@ -23,6 +25,8 @@ import {
   cashFlowMonthOptions,
   cashFlowMonthsOf,
   cashFlowStatementOf,
+  cashFlowVatOf,
+  paidVatClp,
   parseCashFlowExpenseInput,
   previousMonth,
   type CashFlowCategory,
@@ -31,12 +35,18 @@ import {
 import {
   copyFixedCashFlowExpensesAction,
   removeCashFlowExpenseAction,
+  restoreCashFlowVatAction,
   saveCashFlowExpenseAction,
+  saveCashFlowVatAction,
 } from "@/features/admin/cash-flow-expense-actions";
 import {
   createMockCashFlowExpenseRepository,
   type CashFlowExpenseRepository,
 } from "@/features/admin/cash-flow-repository";
+import {
+  createMockCashFlowVatRepository,
+  type CashFlowVatRepository,
+} from "@/features/admin/cash-flow-vat-repository";
 import { createAdminDashboardSource } from "@/features/admin/dashboard";
 
 const actorUserId = "00000000-0000-4000-8000-000000000003";
@@ -166,6 +176,28 @@ describe("cash flow statement", () => {
     ).toEqual(["2027-02"]);
   });
 
+  it("pays each month the IVA of the previous one, unless it was set by hand", () => {
+    const invoiced = { "2026-11": 55_100, "2026-12": 65_170 };
+    const vat = cashFlowVatOf(["2026-12", "2027-01", "2027-02"], invoiced, []);
+    expect(vat).toEqual([
+      { calculatedClp: 55_100, month: "2026-12" },
+      { calculatedClp: 65_170, month: "2027-01" },
+      { calculatedClp: 0, month: "2027-02" },
+    ]);
+    expect(paidVatClp(vat)).toBe(120_270);
+
+    const corrected = cashFlowVatOf(["2026-12", "2027-01"], invoiced, [
+      { amountClp: 0, month: "2026-12" },
+      { amountClp: 60_000, month: "2027-01" },
+    ]);
+    expect(corrected[0]).toEqual({
+      calculatedClp: 55_100,
+      manualClp: 0,
+      month: "2026-12",
+    });
+    expect(paidVatClp(corrected)).toBe(60_000);
+  });
+
   it("crosses the year in its months", () => {
     expect(previousMonth("2027-01")).toBe("2026-12");
     expect(cashFlowMonthLabel("2026-12")).toBe("diciembre de 2026");
@@ -210,6 +242,7 @@ describe("cash flow expense input", () => {
 
 describe("cash flow expenses", () => {
   let repository: CashFlowExpenseRepository;
+  let vatRepository: CashFlowVatRepository;
   const namesIn = async (month: string) =>
     (await repository.listBetween(month, month)).map(
       (item) => `${item.description} ${item.amountClp}`
@@ -225,6 +258,8 @@ describe("cash flow expenses", () => {
   beforeEach(() => {
     repository = createMockCashFlowExpenseRepository();
     repositoryRef.current = repository;
+    vatRepository = createMockCashFlowVatRepository();
+    vatRef.current = vatRepository;
     captureServerException.mockReset();
     requireAdministrator.mockReset();
     requireAdministrator.mockResolvedValue({ user: { id: actorUserId } });
@@ -352,7 +387,10 @@ describe("cash flow expenses", () => {
     await expect(copyFixedCashFlowExpensesAction(data)).rejects.toThrow(
       "denied"
     );
+    await expect(saveCashFlowVatAction(data)).rejects.toThrow("denied");
+    await expect(restoreCashFlowVatAction(data)).rejects.toThrow("denied");
     expect(await namesIn("2026-12")).toEqual([]);
+    expect(await vatRepository.listBetween("2026-12", "2026-12")).toEqual([]);
   });
 
   it("keeps the summary available when the expenses cannot be read", async () => {
@@ -361,6 +399,7 @@ describe("cash flow expenses", () => {
       listCashFlowExpenses: async () => {
         throw new Error("relation does not exist");
       },
+      listManualVat: async () => [],
       listMonthlyLedger: () => [],
       listRecentReservations: () => [],
       listRooms: () => [],
@@ -371,11 +410,126 @@ describe("cash flow expenses", () => {
     expect(captureServerException).toHaveBeenCalled();
   });
 
+  it("subtracts the previous month's IVA and leaves the month's own in its card", async () => {
+    const invoiced = (
+      id: string,
+      checkIn: string,
+      invoicedNetClp: number,
+      status: "cancelled" | "confirmed" = "confirmed"
+    ) => ({
+      checkIn,
+      checkOut: checkIn,
+      id,
+      invoicedNetClp,
+      origin: "website" as const,
+      payments: [],
+      roomId: "valle",
+      status,
+    });
+    const source = createAdminDashboardSource("mock", {
+      listAlerts: async () => [],
+      listCashFlowExpenses: async () => [],
+      listManualVat: async () => [],
+      listMonthlyLedger: () => [
+        invoiced("previous-year", "2024-12-31", 10_000),
+        invoiced("november", "2025-11-30", 100_000),
+        invoiced("november-cancelled", "2025-11-10", 500_000, "cancelled"),
+        invoiced("december", "2025-12-01", 200_000),
+      ],
+      listRecentReservations: () => [],
+      listRooms: () => [],
+    });
+    const december = await source?.getSummary({ month: "2025-12", year: 2025 });
+    expect(december?.cashFlow?.vat).toEqual([
+      { calculatedClp: 19_000, month: "2025-12" },
+    ]);
+    expect(december?.kpis.invoiceVatClp).toBe(38_000);
+    // December 2024 to November 2025.
+    const year = await source?.getSummary({ month: null, year: 2025 });
+    expect(paidVatClp(year!.cashFlow!.vat)).toBe(20_900);
+    expect(year?.kpis.invoiceVatClp).toBe(57_000);
+  });
+
+  it("saves the IVA set by hand, uses it in the month and the year, and restores the calculated one", async () => {
+    const summaryOf = (month: string | null) =>
+      createAdminDashboardSource("mock", {
+        listAlerts: async () => [],
+        listCashFlowExpenses: async () => [],
+        listManualVat: vatRepository.listBetween,
+        listMonthlyLedger: () => [
+          {
+            checkIn: "2025-11-30",
+            checkOut: "2025-12-01",
+            id: "november",
+            invoicedNetClp: 100_000,
+            origin: "website",
+            payments: [],
+            roomId: "valle",
+            status: "confirmed",
+          },
+        ],
+        listRecentReservations: () => [],
+        listRooms: () => [],
+      })!.getSummary({ month, year: 2025 });
+
+    expect(
+      await saveCashFlowVatAction(
+        form({ amountClp: "0", viewedMonth: "2025-12" })
+      )
+    ).toEqual({ manualClp: 0, message: "IVA guardado.", ok: true });
+    await saveCashFlowVatAction(
+      form({ amountClp: "15000", viewedMonth: "2025-12" })
+    );
+    expect((await summaryOf("2025-12")).cashFlow?.vat).toEqual([
+      { calculatedClp: 19_000, manualClp: 15_000, month: "2025-12" },
+    ]);
+    expect(paidVatClp((await summaryOf(null)).cashFlow!.vat)).toBe(15_000);
+    expect((await summaryOf("2025-11")).kpis.invoiceVatClp).toBe(19_000);
+
+    expect(
+      await restoreCashFlowVatAction(form({ viewedMonth: "2025-12" }))
+    ).toMatchObject({ manualClp: null, ok: true });
+    expect((await summaryOf("2025-12")).cashFlow?.vat).toEqual([
+      { calculatedClp: 19_000, month: "2025-12" },
+    ]);
+  });
+
+  it.each(["", "-1", "10.5", "abc"])(
+    "rejects %j as the IVA of a month",
+    async (amountClp) => {
+      expect(
+        await saveCashFlowVatAction(form({ amountClp, viewedMonth: "2025-12" }))
+      ).toMatchObject({ ok: false });
+      expect(await vatRepository.listBetween("2025-12", "2025-12")).toEqual([]);
+    }
+  );
+
+  it("keeps the expenses and the calculated IVA when the amounts set by hand cannot be read", async () => {
+    await add("fixed", "Luz", 45_000, "2026-12");
+    const source = createAdminDashboardSource("mock", {
+      listAlerts: async () => [],
+      listCashFlowExpenses: repository.listBetween,
+      listManualVat: async () => {
+        throw new Error("relation does not exist");
+      },
+      listMonthlyLedger: () => [],
+      listRecentReservations: () => [],
+      listRooms: () => [],
+    });
+    const summary = await source?.getSummary({ month: "2026-12", year: 2026 });
+    expect(summary?.cashFlow).toMatchObject({
+      expenses: [{ description: "Luz" }],
+      vat: [{ calculatedClp: 0, month: "2026-12" }],
+      vatEditable: false,
+    });
+  });
+
   it("asks for the whole year when no month is selected", async () => {
     const listCashFlowExpenses = vi.fn(async () => []);
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => [],
       listCashFlowExpenses,
+      listManualVat: async () => [],
       listMonthlyLedger: () => [],
       listRecentReservations: () => [],
       listRooms: () => [],

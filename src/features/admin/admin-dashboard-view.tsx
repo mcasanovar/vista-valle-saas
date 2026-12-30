@@ -27,10 +27,10 @@ import type {
   AdminDashboardSummary,
   AdminRecentReservation,
 } from "@/features/admin/dashboard";
-import type { CashFlowExpense } from "@/features/admin/cash-flow";
 import {
   CashFlowSection,
   type CashFlowActions,
+  type CashFlowChange,
 } from "@/features/admin/cash-flow-section";
 import { originIcons, originLabels } from "@/features/admin/origin-icon";
 
@@ -596,14 +596,11 @@ function RecentReservations({
 
 function SummaryContent({
   cashFlowActions,
-  onExpensesChange,
+  onCashFlowChange,
   summary,
 }: Readonly<{
   cashFlowActions: CashFlowActions;
-  onExpensesChange: (
-    month: string,
-    expenses: readonly CashFlowExpense[]
-  ) => void;
+  onCashFlowChange: (month: string, change: CashFlowChange) => void;
   summary: AdminDashboardSummary;
 }>) {
   const periodNoun = summary.period.month ? "mes" : "año";
@@ -712,9 +709,8 @@ function SummaryContent({
         actions={cashFlowActions}
         data={summary.cashFlow}
         earnedClp={summary.kpis.totalEarnedClp}
-        onExpensesChange={onExpensesChange}
+        onChange={onCashFlowChange}
         period={summary.period}
-        vatClp={summary.kpis.invoiceVatClp}
       />
     </>
   );
@@ -749,14 +745,11 @@ export function AdminDashboardView({
 
   const refresh = () => load(period);
 
-  // Ignored when another period was loaded while the expense was being saved.
-  const changeExpenses = (
-    month: string,
-    expenses: readonly CashFlowExpense[]
-  ) =>
+  // Ignored when another period was loaded while the change was being saved.
+  const changeCashFlow = (month: string, change: CashFlowChange) =>
     setSummary((current) =>
       current?.cashFlow && current.period.month === month
-        ? { ...current, cashFlow: { ...current.cashFlow, expenses } }
+        ? { ...current, cashFlow: { ...current.cashFlow, ...change } }
         : current
     );
 
@@ -858,7 +851,7 @@ export function AdminDashboardView({
       ) : summary ? (
         <SummaryContent
           cashFlowActions={cashFlowActions}
-          onExpensesChange={changeExpenses}
+          onCashFlowChange={changeCashFlow}
           summary={summary}
         />
       ) : (

@@ -10,11 +10,15 @@ import {
   parseCashFlowExpenseId,
   parseCashFlowExpenseInput,
   parseCashFlowMonth,
+  parseCashFlowVatAmount,
   previousMonth,
   repeatsMonthly,
   type CashFlowExpense,
 } from "./cash-flow";
-import { getCashFlowExpenseRepository } from "./cash-flow-source";
+import {
+  getCashFlowExpenseRepository,
+  getCashFlowVatRepository,
+} from "./cash-flow-source";
 
 /**
  * On success, the expenses of the month on screen as they were left, so the
@@ -26,6 +30,11 @@ export type CashFlowExpenseActionResult =
       message: string;
       ok: true;
     }>
+  | Readonly<{ message: string; ok: false }>;
+
+/** On success, the amount set by hand for the month, or `null` without one. */
+export type CashFlowVatActionResult =
+  | Readonly<{ manualClp: number | null; message: string; ok: true }>
   | Readonly<{ message: string; ok: false }>;
 
 async function resultFor(
@@ -44,7 +53,7 @@ async function failureOf(
   error: unknown,
   event: string,
   message: string
-): Promise<CashFlowExpenseActionResult> {
+): Promise<Readonly<{ message: string; ok: false }>> {
   if (error instanceof CashFlowInputError)
     return Object.freeze({ message: error.message, ok: false as const });
   await captureServerException(event, error);
@@ -130,6 +139,57 @@ export async function copyFixedCashFlowExpensesAction(
       error,
       "cash_flow.fixed_expenses_copy_failed",
       "No pudimos copiar los gastos fijos. Inténtalo nuevamente."
+    );
+  }
+}
+
+/** Replaces the calculated IVA of the month on screen with the given amount. */
+export async function saveCashFlowVatAction(
+  data: FormData
+): Promise<CashFlowVatActionResult> {
+  const session = await requireAdministrator();
+  try {
+    const month = parseCashFlowMonth(data.get("viewedMonth"));
+    const amountClp = parseCashFlowVatAmount(data.get("amountClp"));
+    await getCashFlowVatRepository().set({
+      actorUserId: session.user.id,
+      amountClp,
+      month,
+    });
+    revalidatePath("/admin");
+    return Object.freeze({
+      manualClp: amountClp,
+      message: "IVA guardado.",
+      ok: true as const,
+    });
+  } catch (error) {
+    return failureOf(
+      error,
+      "cash_flow.vat_save_failed",
+      "No pudimos guardar el IVA. Inténtalo nuevamente."
+    );
+  }
+}
+
+export async function restoreCashFlowVatAction(
+  data: FormData
+): Promise<CashFlowVatActionResult> {
+  await requireAdministrator();
+  try {
+    await getCashFlowVatRepository().clear(
+      parseCashFlowMonth(data.get("viewedMonth"))
+    );
+    revalidatePath("/admin");
+    return Object.freeze({
+      manualClp: null,
+      message: "El IVA volvió al monto calculado.",
+      ok: true as const,
+    });
+  } catch (error) {
+    return failureOf(
+      error,
+      "cash_flow.vat_restore_failed",
+      "No pudimos volver al monto calculado. Inténtalo nuevamente."
     );
   }
 }

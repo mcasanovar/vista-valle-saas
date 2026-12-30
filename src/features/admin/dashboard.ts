@@ -19,7 +19,9 @@ import {
   daysBetweenInclusive,
   everyDayOf,
   getAdminDashboardMonthlySummary,
+  isWithin,
   validStatuses,
+  vatByMonthOf,
   type AdminDashboardChannelBreakdown,
   type AdminDashboardDailySales,
   type AdminDashboardMonthRange,
@@ -38,8 +40,18 @@ import { createDatabaseBoundary } from "@/infrastructure/database/server";
 import { requireAdministrator } from "@/infrastructure/auth/authorization";
 import { captureServerException } from "@/infrastructure/observability/sentry";
 
-import type { CashFlowData, CashFlowExpense } from "./cash-flow";
-import { getCashFlowExpenseRepository } from "./cash-flow-source";
+import {
+  cashFlowMonthsOf,
+  cashFlowVatOf,
+  previousMonth,
+  type CashFlowData,
+  type CashFlowExpense,
+} from "./cash-flow";
+import {
+  getCashFlowExpenseRepository,
+  getCashFlowVatRepository,
+} from "./cash-flow-source";
+import type { CashFlowVatRepository } from "./cash-flow-vat-repository";
 
 export type AdminDashboardKpis = Readonly<{
   approvedRevenueClp: number;
@@ -142,6 +154,20 @@ export function yearRange(year: number): AdminDashboardMonthRange {
 
 function periodRange(period: AdminDashboardPeriod): AdminDashboardMonthRange {
   return period.month ? monthRange(period.month) : yearRange(period.year);
+}
+
+/** Invoices whose IVA the period pays: a month pays the previous one's. */
+function vatRangeOf(
+  period: AdminDashboardPeriod
+): AdminDashboardMonthRange | undefined {
+  const months = cashFlowMonthsOf(period, currentMonth());
+  const [first, last] = [months[0], months.at(-1)];
+  return first && last
+    ? Object.freeze({
+        from: monthRange(previousMonth(first)).from,
+        to: monthRange(previousMonth(last)).to,
+      })
+    : undefined;
 }
 
 function normalizeLimit(limit: number) {
@@ -261,11 +287,11 @@ function overlapNights(
 export function aggregateMockMonthlySummary(
   ledger: readonly MockDashboardReservation[],
   rooms: readonly MockDashboardRoom[],
-  range: AdminDashboardMonthRange
+  range: AdminDashboardMonthRange,
+  vatRange?: AdminDashboardMonthRange
 ): MonthlySummaryCore {
-  const inRange = ledger.filter(
-    (reservation) =>
-      reservation.checkIn >= range.from && reservation.checkIn <= range.to
+  const inRange = ledger.filter((reservation) =>
+    isWithin(reservation.checkIn, range)
   );
   const validReservations = inRange.filter((reservation) =>
     (validStatuses as readonly string[]).includes(reservation.status)
@@ -350,6 +376,16 @@ export function aggregateMockMonthlySummary(
       0
     ),
     validReservationCount: validReservations.length,
+    vatByMonthClp: vatByMonthOf(
+      ledger.flatMap((row) =>
+        row.invoicedNetClp !== undefined &&
+        (validStatuses as readonly string[]).includes(row.status) &&
+        vatRange &&
+        isWithin(row.checkIn, vatRange)
+          ? [{ checkIn: row.checkIn, totalClp: row.invoicedNetClp }]
+          : []
+      )
+    ),
   });
 }
 
@@ -378,22 +414,43 @@ type ListCashFlowExpenses = (
   from: string,
   to: string
 ) => Promise<readonly CashFlowExpense[]>;
+type ListManualVat = CashFlowVatRepository["listBetween"];
+
+type LoadedCashFlow = Pick<CashFlowData, "currentMonth" | "expenses"> &
+  Readonly<{ manualVat: Awaited<ReturnType<ListManualVat>> | null }>;
+
+/** Without the amounts set by hand, the cash flow says it uses the calculated ones. */
+async function loadManualVat(
+  from: string,
+  to: string,
+  listManualVat: ListManualVat
+) {
+  try {
+    return await listManualVat(from, to);
+  } catch (error) {
+    await captureServerException("cash_flow.manual_vat_load_failed", error);
+    return null;
+  }
+}
 
 /**
  * A failure here only leaves the cash flow out: the rest of the summary stays
- * available, and no profit is shown over expenses that could not be read.
+ * available, and no profit is shown over expenses that could not be read. Its
+ * two queries run one after the other, so they take a single connection while
+ * the rest of the summary loads.
  */
 async function loadCashFlow(
   period: AdminDashboardPeriod,
-  listExpenses: ListCashFlowExpenses
-): Promise<CashFlowData | null> {
+  listExpenses: ListCashFlowExpenses,
+  listManualVat: ListManualVat
+): Promise<LoadedCashFlow | null> {
+  const from = period.month ?? `${period.year}-01`;
+  const to = period.month ?? `${period.year}-12`;
   try {
     return Object.freeze({
       currentMonth: currentMonth(),
-      expenses: await listExpenses(
-        period.month ?? `${period.year}-01`,
-        period.month ?? `${period.year}-12`
-      ),
+      expenses: await listExpenses(from, to),
+      manualVat: await loadManualVat(from, to, listManualVat),
     });
   } catch (error) {
     await captureServerException("cash_flow.expenses_load_failed", error);
@@ -401,9 +458,27 @@ async function loadCashFlow(
   }
 }
 
+function toCashFlowData(
+  period: AdminDashboardPeriod,
+  core: MonthlySummaryCore,
+  { currentMonth, expenses, manualVat }: LoadedCashFlow
+): CashFlowData {
+  return Object.freeze({
+    currentMonth,
+    expenses,
+    vat: cashFlowVatOf(
+      cashFlowMonthsOf(period, currentMonth),
+      core.vatByMonthClp,
+      manualVat ?? []
+    ),
+    vatEditable: manualVat !== null,
+  });
+}
+
 type AdminDashboardDependencies = Readonly<{
   listAlerts: () => Promise<readonly OperationalAlert[]>;
   listCashFlowExpenses: ListCashFlowExpenses;
+  listManualVat: ListManualVat;
   listMonthlyLedger: () => readonly MockDashboardReservation[];
   listRecentReservations: () => readonly AdminReservation[];
   listRooms: () => readonly MockDashboardRoom[];
@@ -413,6 +488,7 @@ const dashboardDependencies: AdminDashboardDependencies = Object.freeze({
   listAlerts: async () => (await getOperationalAlerts()) ?? [],
   listCashFlowExpenses: (from, to) =>
     getCashFlowExpenseRepository().listBetween(from, to),
+  listManualVat: (from, to) => getCashFlowVatRepository().listBetween(from, to),
   listMonthlyLedger: () => defaultMockLedger,
   listRecentReservations: () => getAdminReservationSource()?.list() ?? [],
   listRooms: () => [defaultMockRoom],
@@ -423,10 +499,10 @@ function toSummary(
   core: MonthlySummaryCore,
   openAlerts: number,
   recentReservations: readonly AdminRecentReservation[],
-  cashFlow: CashFlowData | null
+  cashFlow: LoadedCashFlow | null
 ): AdminDashboardSummary {
   return Object.freeze({
-    cashFlow,
+    cashFlow: cashFlow && toCashFlowData(period, core, cashFlow),
     cancelledReservationCount: core.cancelledReservationCount,
     channelBreakdown: core.channelBreakdown,
     dailySales: core.dailySales,
@@ -459,10 +535,18 @@ export function createAdminDashboardSource(
       recentLimit = 5
     ): Promise<AdminDashboardSummary> => {
       const [core, alerts, recent, cashFlow] = await Promise.all([
-        getAdminDashboardMonthlySummary(db, periodRange(period)),
+        getAdminDashboardMonthlySummary(
+          db,
+          periodRange(period),
+          vatRangeOf(period)
+        ),
         getOperationalAlerts(),
         listAdminReservations(db, { page: 1, pageSize: recentLimit }),
-        loadCashFlow(period, dependencies.listCashFlowExpenses),
+        loadCashFlow(
+          period,
+          dependencies.listCashFlowExpenses,
+          dependencies.listManualVat
+        ),
       ]);
 
       return toSummary(
@@ -501,11 +585,16 @@ export function createAdminDashboardSource(
         aggregateMockMonthlySummary(
           dependencies.listMonthlyLedger(),
           dependencies.listRooms(),
-          periodRange(period)
+          periodRange(period),
+          vatRangeOf(period)
         )
       ),
       dependencies.listAlerts(),
-      loadCashFlow(period, dependencies.listCashFlowExpenses),
+      loadCashFlow(
+        period,
+        dependencies.listCashFlowExpenses,
+        dependencies.listManualVat
+      ),
     ]);
 
     return toSummary(

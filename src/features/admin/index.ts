@@ -9,6 +9,7 @@ export {
 } from "./dashboard";
 export type { CashFlowExpense } from "./cash-flow";
 export type { CashFlowExpenseRepository } from "./cash-flow-repository";
+export type { CashFlowVatRepository } from "./cash-flow-vat-repository";
 export {
   createManualReservationFromInputResolved,
   manualOrigins,

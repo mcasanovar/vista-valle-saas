@@ -1,10 +1,10 @@
 ## ADDED Requirements
 
 ### Requirement: Flujo de caja del período
-El sistema SHALL mostrar en el resumen el flujo de caja del período seleccionado, de arriba hacia abajo: ingresos, gastos variables, gastos fijos, utilidad operacional, gastos financieros, utilidad después de créditos, IVA y utilidad neta. Los ingresos SHALL ser el total ganado del período y el IVA SHALL ser el IVA del mismo período.
+El sistema SHALL mostrar en el resumen el flujo de caja del período seleccionado, de arriba hacia abajo: ingresos, gastos variables, gastos fijos, utilidad operacional, gastos financieros, utilidad después de créditos, IVA y utilidad neta. Los ingresos SHALL ser el total ganado del período y el IVA SHALL ser el que se paga en el período.
 
 #### Scenario: Mes con todos sus gastos
-- **WHEN** un mes tiene 2.000.000 de ingresos, 250.000 de gastos variables, 750.000 de gastos fijos, 500.000 de cuotas y 100.000 de IVA
+- **WHEN** un mes tiene 2.000.000 de ingresos, 250.000 de gastos variables, 750.000 de gastos fijos, 500.000 de cuotas y 100.000 de IVA por pagar
 - **THEN** el sistema muestra una utilidad operacional de 1.000.000, una utilidad después de créditos de 500.000 y una utilidad neta de 400.000
 
 #### Scenario: Mes sin gastos fijos ni variables
@@ -14,6 +14,32 @@ El sistema SHALL mostrar en el resumen el flujo de caja del período seleccionad
 #### Scenario: Gastos no disponibles
 - **WHEN** el sistema no puede leer los gastos
 - **THEN** el resto del resumen se muestra igual y el flujo de caja avisa que no pudo cargarlos, sin mostrar utilidades
+
+### Requirement: IVA que se paga en el período
+El sistema SHALL restar en cada mes el IVA de las facturas del mes anterior, porque se paga al mes siguiente, y SHALL indicar de qué mes es. El año SHALL sumar el IVA pagado en sus meses, hasta el mes en curso. El indicador «IVA del mes» del resumen SHALL seguir mostrando el IVA facturado en el mes seleccionado.
+
+#### Scenario: Mes de diciembre
+- **WHEN** las reservas con factura de noviembre suman 55.100 de IVA
+- **THEN** el flujo de caja de diciembre resta 55.100 y lo identifica como el IVA de noviembre
+
+#### Scenario: Año completo
+- **WHEN** el administrador selecciona un año terminado
+- **THEN** el sistema resta el IVA facturado desde diciembre del año anterior hasta noviembre de ese año
+
+### Requirement: IVA puesto a mano
+El administrador SHALL poder reemplazar el IVA calculado de un mes por un entero mayor o igual a cero y volver al calculado cuando quiera. El monto puesto a mano SHALL usarse en la utilidad neta del mes y del año, y SHALL distinguirse del calculado. No SHALL cambiar las reservas, sus facturas ni «IVA del mes».
+
+#### Scenario: Cambiar el monto
+- **WHEN** el administrador pone 60.000 en un mes con 65.170 calculados
+- **THEN** la utilidad neta del mes y la del año usan 60.000, y el sistema indica que el monto fue puesto a mano y muestra el calculado
+
+#### Scenario: Volver al calculado
+- **WHEN** el administrador elige volver al calculado
+- **THEN** el mes usa otra vez el IVA calculado
+
+#### Scenario: Montos puestos a mano no disponibles
+- **WHEN** el sistema no puede leer los montos puestos a mano
+- **THEN** usa el calculado, lo indica y no ofrece editarlo; los gastos siguen disponibles
 
 ### Requirement: Márgenes del período
 El sistema SHALL mostrar al final del flujo de caja el margen operacional y el margen después de créditos, cada uno como su utilidad dividida por los ingresos del período.

@@ -1,10 +1,15 @@
 import "server-only";
 
-import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 
 import type { ReservationOrigin } from "@/features/reservations";
 import { invoiceAmountsOf, uncollectedVatClp } from "@/features/reservations";
-import { payments, reservationItems, reservations, rooms } from "@/persistence/schema";
+import {
+  payments,
+  reservationItems,
+  reservations,
+  rooms,
+} from "@/persistence/schema";
 import type { ProductionDatabase } from "./client";
 
 /** Reservation statuses counted as a materialized stay for revenue, channel and occupancy purposes (see design.md decision 3). Also reused by `dashboard.ts`'s mock aggregator so both branches apply the same rule. */
@@ -54,6 +59,8 @@ export type AdminDashboardMonthlySummary = Readonly<{
   totalEarnedClp: number;
   /** IVA of the valid reservations checking in during the period that require an invoice, paid or not. */
   invoiceVatClp: number;
+  /** IVA invoiced in each `YYYY-MM` of `vatRange`; a month without invoices is absent. */
+  vatByMonthClp: Readonly<Record<string, number>>;
   validReservationCount: number;
   cancelledReservationCount: number;
   noShowReservationCount: number;
@@ -79,6 +86,23 @@ export function everyDayOf(range: AdminDashboardMonthRange): readonly string[] {
   return days;
 }
 
+/** Also reused by `dashboard.ts`'s mock aggregator. */
+export function isWithin(day: string, range: AdminDashboardMonthRange) {
+  return day >= range.from && day <= range.to;
+}
+
+/** Also reused by `dashboard.ts`'s mock aggregator. */
+export function vatByMonthOf(
+  invoices: readonly Readonly<{ checkIn: string; totalClp: number }>[]
+): Readonly<Record<string, number>> {
+  const byMonth: Record<string, number> = {};
+  for (const { checkIn, totalClp } of invoices) {
+    const month = checkIn.slice(0, 7);
+    byMonth[month] = (byMonth[month] ?? 0) + invoiceAmountsOf(totalClp).vatClp;
+  }
+  return Object.freeze(byMonth);
+}
+
 /**
  * Counts reservations checking in during `range` by status, and sums the
  * approved-payment revenue of the valid (`confirmed`/`completed`) ones -
@@ -87,14 +111,15 @@ export function everyDayOf(range: AdminDashboardMonthRange): readonly string[] {
  */
 async function queryReservationCountsAndRevenue(
   db: ProductionDatabase,
-  range: AdminDashboardMonthRange
+  range: AdminDashboardMonthRange,
+  vatRange?: AdminDashboardMonthRange
 ) {
   const checkInInRange = and(
     gte(reservations.checkIn, range.from),
     lte(reservations.checkIn, range.to)
   );
 
-  const [statusRows, [revenueRow], invoicedRows] = await Promise.all([
+  const [statusRows, [revenueRow], invoiceRows] = await Promise.all([
     db
       .select({
         count: sql<number>`count(*)::int`,
@@ -119,13 +144,23 @@ async function queryReservationCountsAndRevenue(
     db
       .select({
         approvedClp: sql<number>`coalesce(sum(${payments.amountClp}) filter (where ${payments.status} = 'approved'), 0)::int`,
+        checkIn: reservations.checkIn,
         totalClp: reservations.totalClp,
       })
       .from(reservations)
       .leftJoin(payments, eq(payments.reservationId, reservations.id))
       .where(
         and(
-          checkInInRange,
+          // One query for both: the invoices of the period and those whose
+          // IVA the cash flow subtracts, which start a month earlier.
+          or(
+            checkInInRange,
+            vatRange &&
+              and(
+                gte(reservations.checkIn, vatRange.from),
+                lte(reservations.checkIn, vatRange.to)
+              )
+          ),
           eq(reservations.invoiceRequested, true),
           inArray(reservations.status, validStatuses)
         )
@@ -142,6 +177,9 @@ async function queryReservationCountsAndRevenue(
     statusRows.find((row) => row.status === "no_show")?.count ?? 0;
 
   const approvedRevenueClp = revenueRow?.approvedRevenueClp ?? 0;
+  const invoicedRows = invoiceRows.filter((row) =>
+    isWithin(row.checkIn, range)
+  );
 
   return {
     approvedRevenueClp,
@@ -157,6 +195,9 @@ async function queryReservationCountsAndRevenue(
       approvedRevenueClp
     ),
     validReservationCount,
+    vatByMonthClp: vatByMonthOf(
+      invoiceRows.filter((row) => vatRange && isWithin(row.checkIn, vatRange))
+    ),
   };
 }
 
@@ -226,7 +267,10 @@ async function queryRoomOccupancy(
       roomId: reservationItems.roomId,
     })
     .from(reservationItems)
-    .innerJoin(reservations, eq(reservationItems.reservationId, reservations.id))
+    .innerJoin(
+      reservations,
+      eq(reservationItems.reservationId, reservations.id)
+    )
     .where(
       and(
         inArray(reservations.status, validStatuses),
@@ -305,11 +349,12 @@ async function queryDailySales(
 
 export async function getAdminDashboardMonthlySummary(
   db: ProductionDatabase,
-  range: AdminDashboardMonthRange
+  range: AdminDashboardMonthRange,
+  vatRange?: AdminDashboardMonthRange
 ): Promise<AdminDashboardMonthlySummary> {
   const [counts, channelBreakdown, roomOccupancy, dailySales] =
     await Promise.all([
-      queryReservationCountsAndRevenue(db, range),
+      queryReservationCountsAndRevenue(db, range, vatRange),
       queryChannelBreakdown(db, range),
       queryRoomOccupancy(db, range),
       queryDailySales(db, range),

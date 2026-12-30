@@ -119,6 +119,7 @@ describe("admin dashboard aggregate", () => {
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => alerts,
       listCashFlowExpenses: async () => [],
+      listManualVat: async () => [],
       listMonthlyLedger: () => ledger,
       listRecentReservations: () => recentReservations,
       listRooms: () => rooms,
@@ -167,6 +168,7 @@ describe("admin dashboard aggregate", () => {
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => [],
       listCashFlowExpenses: async () => [],
+      listManualVat: async () => [],
       listMonthlyLedger: () => [],
       listRecentReservations: () => [],
       listRooms: () => [],
@@ -214,6 +216,7 @@ describe("admin dashboard aggregate", () => {
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => [],
       listCashFlowExpenses: async () => [],
+      listManualVat: async () => [],
       listMonthlyLedger: () => yearLedger,
       listRecentReservations: () => [],
       listRooms: () => rooms,
@@ -278,10 +281,16 @@ describe("yearRange", () => {
   });
 });
 
-const cashFlowActions = { copyFixed: vi.fn(), remove: vi.fn(), save: vi.fn() };
+const cashFlowActions = {
+  copyFixed: vi.fn(),
+  remove: vi.fn(),
+  restoreVat: vi.fn(),
+  save: vi.fn(),
+  saveVat: vi.fn(),
+};
 
 const emptySummary: AdminDashboardSummary = {
-  cashFlow: { currentMonth: "2026-10", expenses: [] },
+  cashFlow: { currentMonth: "2026-10", expenses: [], vat: [], vatEditable: true },
   cancelledReservationCount: 0,
   channelBreakdown: [],
   dailySales: [],

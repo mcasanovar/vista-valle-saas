@@ -10,11 +10,14 @@
 - [x] 2.2 Flujo de caja del mes y del año bajo «Reservas recientes».
 - [x] 2.3 Formularios de gastos, eliminación con confirmación y «Copiar del mes anterior».
 
+- [x] 2.4 IVA del mes anterior, editable a mano por mes, con migración `0022_cash_flow_vat_amounts` (decisión 9).
+
 ## 3. Verificación
 
 - [x] 3.1 Pruebas de reglas, repositorio, acciones y pantalla, e integración con PostgreSQL local.
 - [x] 3.2 Ejecutar `npm run typecheck`, `npm run lint`, `npm run test:unit` y `npm run build:test`.
-  - `typecheck` y `build:test` correctos. `lint`: los mismos 31 errores que `dev`, todos previos. `test:unit`: 1236 pasan, 21 omitidas y 8 fallan, las mismas 8 que en `dev` (disponibilidad y pre-reserva).
+  - `typecheck` y `build:test` correctos. `lint`: los mismos 31 errores que `dev`, todos previos. `test:unit`: 1246 pasan, 21 omitidas y 8 fallan, las mismas 8 que en `dev` (disponibilidad y pre-reserva).
 - [ ] 3.3 Ejecutar `openspec validate --change add-admin-cash-flow --strict`.
-- [ ] 3.4 Aplicar la migración en la base de producción, con la aprobación del administrador.
+- [x] 3.4 Aplicar `0021_cash_flow_expenses` en la base de producción, con la aprobación del administrador (30 de diciembre).
+- [ ] 3.6 Aplicar `0022_cash_flow_vat_amounts` en la base de producción, con la aprobación del administrador.
 - [ ] 3.5 Prueba del administrador en la vista previa.

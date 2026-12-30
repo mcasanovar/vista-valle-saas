@@ -3,6 +3,7 @@ import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { createDrizzleCashFlowExpenseRepository } from "@/infrastructure/database/cash-flow-expense-repository";
+import { createDrizzleCashFlowVatRepository } from "@/infrastructure/database/cash-flow-vat-repository";
 import * as schema from "@/persistence/schema";
 
 const integrationUrl = process.env.VISTA_VALLE_POSTGRES_INTEGRATION_URL;
@@ -113,6 +114,20 @@ if (!enabled) {
       });
       expect(await copy()).toEqual({ copied: 0, found: 2 });
       expect(await listIn("2037-02")).toHaveLength(2);
+    });
+
+    it("keeps one IVA amount per month and forgets it", async () => {
+      const vat = createDrizzleCashFlowVatRepository(drizzle(sql, { schema }));
+      await vat.set({ actorUserId, amountClp: 10_000, month: "2038-01" });
+      await vat.set({ actorUserId, amountClp: 0, month: "2038-01" });
+      await vat.set({ actorUserId, amountClp: 5_000, month: "2038-03" });
+      expect(await vat.listBetween("2038-01", "2038-02")).toEqual([
+        { amountClp: 0, month: "2038-01" },
+      ]);
+      await vat.clear("2038-01");
+      expect(await vat.listBetween("2038-01", "2038-12")).toEqual([
+        { amountClp: 5_000, month: "2038-03" },
+      ]);
     });
   });
 }

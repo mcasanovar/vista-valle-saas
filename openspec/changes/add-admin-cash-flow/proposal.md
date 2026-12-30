@@ -5,6 +5,7 @@ El resumen del panel muestra cuánto entró, pero no cuánto queda. El administr
 ## What Changes
 
 - El resumen SHALL mostrar, bajo «Reservas recientes», el flujo de caja del período: ingresos, gastos variables, gastos fijos, utilidad operacional, gastos financieros, utilidad después de créditos, IVA y utilidad neta, en ese orden.
+- El IVA que se resta SHALL ser el del mes anterior, porque en Chile se paga al mes siguiente. El administrador SHALL poder cambiarlo a mano en cada mes y volver al calculado.
 - Al final SHALL mostrar el margen operacional y el margen después de créditos.
 - El administrador SHALL poder agregar, editar y eliminar gastos en cualquier mes, con concepto, monto y mes.
 - La cuota de un crédito SHALL ingresarse una vez y repetirse todos los meses. Editarla o eliminarla no cambia los meses anteriores.
@@ -30,7 +31,9 @@ El resumen del panel muestra cuánto entró, pero no cuánto queda. El administr
 
 ## Impact
 
-- Migración `0021_cash_flow_expenses`: tabla `cash_flow_expenses` y tipo `cash_flow_category`, con RLS. No modifica tablas existentes. **Debe aplicarse antes de desplegar este código a producción**; sin ella el resumen funciona y el flujo de caja avisa que no pudo cargar los gastos.
+- Migración `0021_cash_flow_expenses`: tabla `cash_flow_expenses` y tipo `cash_flow_category`, con RLS. No modifica tablas existentes.
+- Migración `0022_cash_flow_vat_amounts`: tabla `cash_flow_vat_amounts` para el IVA puesto a mano, con RLS. No modifica tablas existentes. Sin ella el flujo usa el IVA calculado y no ofrece editarlo.
+- **Ambas deben aplicarse antes de desplegar este código a producción**; sin la primera el resumen funciona y el flujo de caja avisa que no pudo cargar los gastos.
 - `src/features/admin/cash-flow*.ts(x)` (nuevos), `dashboard.ts`, `admin-dashboard-view.tsx` y la página del resumen.
 - `src/infrastructure/database/cash-flow-expense-repository.ts` (nuevo).
 - `financial-summary-tool.ts`: los gastos no se envían al proveedor del modelo.

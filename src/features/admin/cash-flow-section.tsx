@@ -12,33 +12,40 @@ import {
   cashFlowStatementOf,
   maxCashFlowAmountClp,
   maxCashFlowDescriptionLength,
+  paidVatClp,
   previousMonth,
   repeatsMonthly,
   type CashFlowCategory,
   type CashFlowData,
   type CashFlowExpense,
   type CashFlowStatement,
+  type CashFlowVat,
 } from "./cash-flow";
-import type { CashFlowExpenseActionResult } from "./cash-flow-expense-actions";
+import type {
+  CashFlowExpenseActionResult,
+  CashFlowVatActionResult,
+} from "./cash-flow-expense-actions";
 
 type CashFlowAction = (data: FormData) => Promise<CashFlowExpenseActionResult>;
+type CashFlowVatAction = (data: FormData) => Promise<CashFlowVatActionResult>;
 
 export type CashFlowActions = Readonly<{
   copyFixed: CashFlowAction;
   remove: CashFlowAction;
+  restoreVat: CashFlowVatAction;
   save: CashFlowAction;
+  saveVat: CashFlowVatAction;
 }>;
+
+/** What a saved change replaces in the month on screen. */
+export type CashFlowChange = Partial<Pick<CashFlowData, "expenses" | "vat">>;
 
 type Props = Readonly<{
   actions: CashFlowActions;
   data: CashFlowData | null;
   earnedClp: number;
-  onExpensesChange: (
-    month: string,
-    expenses: readonly CashFlowExpense[]
-  ) => void;
+  onChange: (month: string, change: CashFlowChange) => void;
   period: Readonly<{ month: string | null; year: number }>;
-  vatClp: number;
 }>;
 
 const currency = new Intl.NumberFormat("es-CL", {
@@ -228,6 +235,78 @@ function creditsMarginHint(
   return `Este ${periodNoun} no dejó ganancia ni pérdida.`;
 }
 
+const monthName = (month: string) => cashFlowMonthLabel(month).split(" ")[0]!;
+
+function vatLabels(month: string | null, vat: readonly CashFlowVat[]) {
+  const [first, last] = [vat[0], vat.at(-1)];
+  if (month)
+    return {
+      hint: `Se paga en ${monthName(month)}`,
+      title: `IVA de ${monthName(previousMonth(month))}`,
+    };
+  return {
+    hint:
+      first && last
+        ? `El de ${cashFlowMonthLabel(previousMonth(first.month))} a ${cashFlowMonthLabel(previousMonth(last.month))}: cada mes se paga el del anterior`
+        : "Todavía no se paga IVA en este año",
+    title: "IVA pagado en el año",
+  };
+}
+
+function VatForm({
+  amountClp,
+  disabled,
+  month,
+  onCancel,
+  onSubmit,
+}: Readonly<{
+  amountClp: number;
+  disabled: boolean;
+  month: string;
+  onCancel: () => void;
+  onSubmit: (data: FormData) => void;
+}>) {
+  const inputId = useId();
+  return (
+    <form
+      aria-label="Editar IVA"
+      className="mt-3 space-y-3 rounded-lg bg-muted p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        data.set("viewedMonth", month);
+        onSubmit(data);
+      }}
+    >
+      <div>
+        <Label htmlFor={inputId}>
+          IVA que se paga en {cashFlowMonthLabel(month)}
+        </Label>
+        <Input
+          autoFocus
+          defaultValue={amountClp}
+          id={inputId}
+          inputMode="numeric"
+          max={maxCashFlowAmountClp}
+          min={0}
+          name="amountClp"
+          required
+          step={1}
+          type="number"
+        />
+      </div>
+      <div className="flex gap-2">
+        <Button loading={disabled} type="submit">
+          Guardar
+        </Button>
+        <Button disabled={disabled} onClick={onCancel} variant="secondary">
+          Cancelar
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 /**
  * The period's cash flow, from the income down to what is left
  * (`add-admin-cash-flow`). A month lets the administrator enter its expenses;
@@ -237,9 +316,8 @@ export function CashFlowSection({
   actions,
   data,
   earnedClp,
-  onExpensesChange,
+  onChange,
   period,
-  vatClp,
 }: Props) {
   const titleId = useId();
   const [form, setForm] = useState<Readonly<{
@@ -248,39 +326,73 @@ export function CashFlowSection({
   }> | null>(null);
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<Readonly<{
-    category: CashFlowCategory;
     message: string;
     ok: boolean;
+    target: CashFlowCategory | "vat";
   }> | null>(null);
+  const [editingVat, setEditingVat] = useState(false);
 
   const { month } = period;
   const periodNoun = month ? "mes" : "año";
 
-  const run = async (
+  const run = async <Result extends Readonly<{ message: string; ok: true }>>(
+    target: CashFlowCategory | "vat",
+    action: () => Promise<Result | Readonly<{ message: string; ok: false }>>,
+    onSuccess: (result: Result) => void
+  ) => {
+    setPending(true);
+    setFeedback(null);
+    try {
+      const result = await action();
+      setFeedback({ message: result.message, ok: result.ok, target });
+      if (result.ok) onSuccess(result);
+    } catch {
+      setFeedback({
+        message:
+          "No pudimos confirmar el cambio. Actualiza los datos antes de repetirlo.",
+        ok: false,
+        target,
+      });
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const changeExpenses = (
     category: CashFlowCategory,
     action: CashFlowAction,
     formData: FormData
   ) => {
     if (!month) return;
-    setPending(true);
-    setFeedback(null);
-    try {
-      const result = await action(formData);
-      setFeedback({ category, message: result.message, ok: result.ok });
-      if (result.ok) {
+    void run(
+      category,
+      () => action(formData),
+      ({ expenses }) => {
         setForm(null);
-        onExpensesChange(month, result.expenses);
+        onChange(month, { expenses });
       }
-    } catch {
-      setFeedback({
-        category,
-        message:
-          "No pudimos confirmar el cambio. Actualiza los datos antes de repetirlo.",
-        ok: false,
-      });
-    } finally {
-      setPending(false);
-    }
+    );
+  };
+
+  const changeVat = (action: CashFlowVatAction, formData: FormData) => {
+    const current = data?.vat[0];
+    if (!month || !current) return;
+    void run(
+      "vat",
+      () => action(formData),
+      ({ manualClp }) => {
+        setEditingVat(false);
+        onChange(month, {
+          vat: [
+            {
+              calculatedClp: current.calculatedClp,
+              ...(manualClp === null ? {} : { manualClp }),
+              month,
+            },
+          ],
+        });
+      }
+    );
   };
 
   const monthData = (id?: string) => {
@@ -296,7 +408,7 @@ export function CashFlowSection({
       ? `¿Eliminar «${expense.description}» desde ${cashFlowMonthLabel(month)}? Los meses anteriores quedan igual.`
       : `¿Eliminar «${expense.description}» de ${cashFlowMonthLabel(month)}?`;
     if (!confirm(question)) return;
-    void run(expense.category, actions.remove, monthData(expense.id));
+    changeExpenses(expense.category, actions.remove, monthData(expense.id));
   };
 
   const heading = (
@@ -323,12 +435,24 @@ export function CashFlowSection({
       </section>
     );
 
-  const { expensesClp, missingMonths, results } = cashFlowStatementOf({
+  const { expensesClp, missingMonths, results, vatClp } = cashFlowStatementOf({
     earnedClp,
     expenses: data.expenses,
     months: cashFlowMonthsOf(period, data.currentMonth),
-    vatClp,
+    vatClp: paidVatClp(data.vat),
   });
+  const vat = vatLabels(month, data.vat);
+  const manualVat = data.vat.filter((item) => item.manualClp !== undefined);
+
+  const feedbackFor = (target: CashFlowCategory | "vat") =>
+    feedback?.target === target ? (
+      <p
+        className={`mt-2 text-sm ${feedback.ok ? "text-[var(--admin-success)]" : "text-[var(--admin-danger)]"}`}
+        role={feedback.ok ? "status" : "alert"}
+      >
+        {feedback.message}
+      </p>
+    ) : null;
 
   const group = (category: CashFlowCategory, extraAction?: ReactNode) => {
     const rows = data.expenses.filter((item) => item.category === category);
@@ -401,7 +525,7 @@ export function CashFlowSection({
                 month={month}
                 onCancel={() => setForm(null)}
                 onSubmit={(formData) =>
-                  void run(category, actions.save, formData)
+                  changeExpenses(category, actions.save, formData)
                 }
               />
             ) : (
@@ -419,14 +543,7 @@ export function CashFlowSection({
                 {extraAction}
               </div>
             )}
-            {feedback?.category === category ? (
-              <p
-                className={`mt-2 text-sm ${feedback.ok ? "text-[var(--admin-success)]" : "text-[var(--admin-danger)]"}`}
-                role={feedback.ok ? "status" : "alert"}
-              >
-                {feedback.message}
-              </p>
-            ) : null}
+            {feedbackFor(category)}
           </>
         ) : null}
       </section>
@@ -443,7 +560,7 @@ export function CashFlowSection({
         <p className="mt-3 rounded-lg bg-[var(--admin-warning-background)] px-3 py-2 text-sm text-[var(--admin-warning)]">
           {month
             ? "Faltan los gastos fijos y variables de este mes. Las utilidades y los márgenes aparecen cuando los agregues."
-            : `Faltan gastos en ${missingMonths.length} ${missingMonths.length === 1 ? "mes" : "meses"} (${monthNames.format(missingMonths.map((item) => cashFlowMonthLabel(item).split(" ")[0]!))}). ${results ? "El margen del año todavía no es definitivo." : "Las utilidades y los márgenes aparecen cuando los agregues."}`}
+            : `Faltan gastos en ${missingMonths.length} ${missingMonths.length === 1 ? "mes" : "meses"} (${monthNames.format(missingMonths.map((item) => monthName(item)))}). ${results ? "El margen del año todavía no es definitivo." : "Las utilidades y los márgenes aparecen cuando los agregues."}`}
         </p>
       ) : null}
       <div className="mt-3 space-y-1">
@@ -464,7 +581,9 @@ export function CashFlowSection({
           month ? (
             <Button
               disabled={pending}
-              onClick={() => void run("fixed", actions.copyFixed, monthData())}
+              onClick={() =>
+                changeExpenses("fixed", actions.copyFixed, monthData())
+              }
               title={`Trae los gastos fijos de ${cashFlowMonthLabel(previousMonth(month))}`}
               variant="secondary"
             >
@@ -481,14 +600,65 @@ export function CashFlowSection({
           label="Utilidad después de créditos"
           value={results ? results.afterCredits.profitClp : null}
         />
-        <div className="flex items-baseline justify-between gap-3 px-3 py-3">
-          <h3 className="text-sm font-bold text-[#181d2b]">
-            IVA del {periodNoun}
-          </h3>
-          <p className="shrink-0 text-sm font-bold text-[var(--admin-danger)]">
-            {costAmount(vatClp)}
-          </p>
-        </div>
+        <section aria-label="IVA" className="px-3 py-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-[#181d2b]">{vat.title}</h3>
+              <p className="text-[13px] text-muted-foreground">{vat.hint}</p>
+            </div>
+            <p className="shrink-0 text-sm font-bold text-[var(--admin-danger)]">
+              {costAmount(vatClp)}
+            </p>
+          </div>
+          {manualVat.length > 0 ? (
+            <p className="mt-1 text-[13px] font-semibold text-[var(--admin-warning)]">
+              {month
+                ? `Monto puesto a mano. El calculado es ${currency.format(manualVat[0]!.calculatedClp)}.`
+                : `Incluye montos puestos a mano: ${monthNames.format(manualVat.map((item) => monthName(item.month)))}.`}
+            </p>
+          ) : null}
+          {data.vatEditable ? null : (
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              Es el monto calculado: no pudimos leer los que pusiste a mano.
+            </p>
+          )}
+          {month && data.vatEditable ? (
+            <>
+              {editingVat ? (
+                <VatForm
+                  amountClp={vatClp}
+                  disabled={pending}
+                  month={month}
+                  onCancel={() => setEditingVat(false)}
+                  onSubmit={(formData) => changeVat(actions.saveVat, formData)}
+                />
+              ) : (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    disabled={pending}
+                    onClick={() => {
+                      setFeedback(null);
+                      setEditingVat(true);
+                    }}
+                    variant="secondary"
+                  >
+                    Editar IVA
+                  </Button>
+                  {manualVat.length > 0 ? (
+                    <Button
+                      disabled={pending}
+                      onClick={() => changeVat(actions.restoreVat, monthData())}
+                      variant="secondary"
+                    >
+                      Volver al calculado
+                    </Button>
+                  ) : null}
+                </div>
+              )}
+              {feedbackFor("vat")}
+            </>
+          ) : null}
+        </section>
         <div className="flex items-baseline justify-between gap-3 border-t-2 border-border px-3 pt-4">
           <div>
             <h3 className="text-base font-bold text-[#181d2b]">

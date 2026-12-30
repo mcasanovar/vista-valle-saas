@@ -1010,3 +1010,29 @@ export const cashFlowExpenses = pgTable(
     ),
   ]
 );
+
+/**
+ * IVA the administrator set by hand for a month of the cash flow, instead of
+ * the calculated one. The month is the one it is paid in, stored as its first
+ * day; without a row, the calculated amount applies.
+ */
+export const cashFlowVatAmounts = pgTable(
+  "cash_flow_vat_amounts",
+  {
+    month: date("month", { mode: "string" }).primaryKey(),
+    amountClp: integer("amount_clp").notNull(),
+    updatedByUserId: uuid("updated_by_user_id").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    check(
+      "cash_flow_vat_amounts_amount_non_negative",
+      sql`${table.amountClp} >= 0`
+    ),
+    check(
+      "cash_flow_vat_amounts_first_day_of_month",
+      sql`extract(day from ${table.month}) = 1`
+    ),
+  ]
+);

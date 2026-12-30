@@ -17,11 +17,23 @@ export type CashFlowExpense = Readonly<{
   startsMonth: string;
 }>;
 
+/** The IVA paid in `month`, which is the one invoiced the month before. */
+export type CashFlowVat = Readonly<{
+  calculatedClp: number;
+  /** Amount the administrator set by hand; it replaces the calculated one. */
+  manualClp?: number;
+  month: string;
+}>;
+
 /** What the summary loads to draw the cash flow of its period. */
 export type CashFlowData = Readonly<{
   /** The calendar month in course: a year does not count installments past it. */
   currentMonth: string;
   expenses: readonly CashFlowExpense[];
+  /** One per month the period adds up. */
+  vat: readonly CashFlowVat[];
+  /** `false` when the amounts set by hand could not be read. */
+  vatEditable: boolean;
 }>;
 
 export type CashFlowExpenseInput = Readonly<{
@@ -51,7 +63,7 @@ export type CashFlowStatement = Readonly<{
   results: Readonly<{
     /** Operating profit minus loan installments. */
     afterCredits: CashFlowResult;
-    /** Profit after credits minus the IVA, which `earnedClp` includes. */
+    /** Profit after credits minus the IVA paid during the period. */
     net: Readonly<{ profitClp: number }>;
     /** Earned minus variable and fixed expenses. */
     operating: CashFlowResult;
@@ -105,6 +117,37 @@ export function cashFlowMonthsOf(
   return Array.from({ length: 12 }, (_, index) =>
     addMonths(`${period.year}-01`, index)
   ).filter((month) => month <= currentMonth);
+}
+
+/**
+ * In Chile the IVA of a month is declared and paid the following one: December
+ * pays November's. An amount set by hand replaces the calculated one.
+ */
+export function cashFlowVatOf(
+  months: readonly string[],
+  invoicedByMonthClp: Readonly<Record<string, number>>,
+  manual: readonly Readonly<{ amountClp: number; month: string }>[]
+): readonly CashFlowVat[] {
+  const manualByMonth = new Map(
+    manual.map(({ amountClp, month }) => [month, amountClp])
+  );
+  return Object.freeze(
+    months.map((month) => {
+      const manualClp = manualByMonth.get(month);
+      return Object.freeze({
+        calculatedClp: invoicedByMonthClp[previousMonth(month)] ?? 0,
+        ...(manualClp === undefined ? {} : { manualClp }),
+        month,
+      });
+    })
+  );
+}
+
+export function paidVatClp(vat: readonly CashFlowVat[]) {
+  return vat.reduce(
+    (total, item) => total + (item.manualClp ?? item.calculatedClp),
+    0
+  );
 }
 
 function countsFor(expense: CashFlowExpense, month: string) {
@@ -222,6 +265,24 @@ export function parseCashFlowExpenseId(value: unknown) {
   return value;
 }
 
+function parseAmount(value: unknown, minimum: number) {
+  const amountClp = Number(value);
+  if (
+    String(value ?? "").trim() === "" ||
+    !Number.isSafeInteger(amountClp) ||
+    amountClp < minimum
+  )
+    throw new CashFlowInputError("Indica un monto en pesos, sin decimales.");
+  if (amountClp > maxCashFlowAmountClp)
+    throw new CashFlowInputError("El monto es demasiado alto.");
+  return amountClp;
+}
+
+/** Unlike an expense, the IVA paid in a month can be zero. */
+export function parseCashFlowVatAmount(value: unknown) {
+  return parseAmount(value, 0);
+}
+
 export function parseCashFlowExpenseInput(
   candidate: Readonly<Record<string, unknown>>
 ): CashFlowExpenseInput {
@@ -239,11 +300,10 @@ export function parseCashFlowExpenseInput(
       `El concepto admite hasta ${maxCashFlowDescriptionLength} caracteres.`
     );
 
-  const amountClp = Number(candidate.amountClp);
-  if (!Number.isSafeInteger(amountClp) || amountClp < 1)
-    throw new CashFlowInputError("Indica un monto en pesos, sin decimales.");
-  if (amountClp > maxCashFlowAmountClp)
-    throw new CashFlowInputError("El monto es demasiado alto.");
-
-  return Object.freeze({ amountClp, category, description, month });
+  return Object.freeze({
+    amountClp: parseAmount(candidate.amountClp, 1),
+    category,
+    description,
+    month,
+  });
 }
