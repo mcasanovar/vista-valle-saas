@@ -28,7 +28,9 @@ export async function editReservationInvoiceAction(
   });
 
   if (result.ok) {
+    revalidatePath("/admin/reservas");
     revalidatePath(`/admin/reservas/${reservationId}`);
+    revalidatePath("/admin");
   }
 
   return result;

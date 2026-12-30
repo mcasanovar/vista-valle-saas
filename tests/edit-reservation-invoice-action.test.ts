@@ -95,7 +95,7 @@ describe("edit reservation invoice action", () => {
     expect(result).toMatchObject({ ok: false, code: "failure" });
   });
 
-  it("succeeds removing an invoice request and revalidates the reservation page", async () => {
+  it("succeeds removing an invoice request and revalidates every view that shows its amounts", async () => {
     mocks.requireAdministrator.mockResolvedValue({ user: { id: "admin-1" } });
     mocks.createDatabaseBoundary.mockReturnValue({ context: "production" });
     mocks.editReservationInvoice.mockResolvedValueOnce({});
@@ -112,7 +112,9 @@ describe("edit reservation invoice action", () => {
         }),
       })
     );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/reservas");
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/reservas/r1");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin");
   });
 
   it("succeeds adding an invoice request with every field", async () => {

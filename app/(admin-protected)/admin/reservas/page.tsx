@@ -12,6 +12,7 @@ import { ReservationsFilterBar } from "@/features/admin/reservations-filter-bar"
 import { ReservationsPagination } from "@/features/admin/reservations-pagination";
 import { AdminTableRow } from "@/features/admin/admin-table-row";
 import { ReservationCouponCell } from "@/features/admin/reservation-coupon";
+import { ReservationTotalCell } from "@/features/admin/reservation-total";
 import { requireAdministrator } from "@/infrastructure/auth/authorization";
 
 const validStatuses: readonly ReservationStatus[] = [
@@ -40,12 +41,6 @@ function parseOrigin(value?: string): ReservationOrigin | undefined {
     ? (value as ReservationOrigin)
     : undefined;
 }
-
-const currency = new Intl.NumberFormat("es-CL", {
-  currency: "CLP",
-  maximumFractionDigits: 0,
-  style: "currency",
-});
 
 const createdAtFormatter = new Intl.DateTimeFormat("es-CL", {
   day: "2-digit",
@@ -241,8 +236,11 @@ export default async function ReservationsPage({
                     <td className="px-4 py-3 text-muted-foreground">
                       {createdAtFormatter.format(row.createdAt)}
                     </td>
-                    <td className="px-4 py-3 text-right font-bold">
-                      {currency.format(row.totalClp)}
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <ReservationTotalCell
+                        invoiceRequested={row.invoiceRequested}
+                        netClp={row.totalClp}
+                      />
                     </td>
                   </AdminTableRow>
                 );
