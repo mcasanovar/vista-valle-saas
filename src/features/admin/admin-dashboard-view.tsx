@@ -596,7 +596,7 @@ function SummaryContent({
     {
       icon: Wallet,
       label: "Total ganado",
-      value: currency.format(summary.kpis.approvedRevenueClp),
+      value: currency.format(summary.kpis.totalEarnedClp),
     },
     {
       icon: CalendarCheck2,

@@ -26,6 +26,16 @@ export function amountDueClp(netClp: number, invoiceRequested: boolean) {
 }
 
 /**
+ * The IVA of an invoiced reservation that its approved payments do not cover
+ * yet. Payments settle the net value first, so whatever exceeds it is IVA
+ * already received: adding this to them counts the IVA exactly once.
+ */
+export function uncollectedVatClp(netClp: number, approvedClp: number) {
+  const collectedVatClp = Math.max(approvedClp - netClp, 0);
+  return Math.max(invoiceAmountsOf(netClp).vatClp - collectedVatClp, 0);
+}
+
+/**
  * The IVA a notification reports for a reservation that requires an invoice;
  * nothing at all otherwise, so messages without an invoice stay as they were.
  */

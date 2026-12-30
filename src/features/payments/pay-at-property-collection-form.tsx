@@ -44,7 +44,9 @@ export function PayAtPropertyCollectionForm({
       <input type="hidden" name="reservationId" value={reservationId} />
       <div>
         <Label htmlFor="collect-amount">Monto</Label>
+        {/* Uncontrolled: remounted so it follows the balance when an invoice adds the IVA. */}
         <Input
+          key={totalClp}
           id="collect-amount"
           name="amountClp"
           type="number"
