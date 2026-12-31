@@ -396,6 +396,7 @@ describe("cash flow expenses", () => {
   it("keeps the summary available when the expenses cannot be read", async () => {
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => [],
+      listCarryovers: async () => [],
       listCashFlowExpenses: async () => {
         throw new Error("relation does not exist");
       },
@@ -428,6 +429,7 @@ describe("cash flow expenses", () => {
     });
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => [],
+      listCarryovers: async () => [],
       listCashFlowExpenses: async () => [],
       listManualVat: async () => [],
       listMonthlyLedger: () => [
@@ -454,6 +456,7 @@ describe("cash flow expenses", () => {
     const summaryOf = (month: string | null) =>
       createAdminDashboardSource("mock", {
         listAlerts: async () => [],
+        listCarryovers: async () => [],
         listCashFlowExpenses: async () => [],
         listManualVat: vatRepository.listBetween,
         listMonthlyLedger: () => [
@@ -508,6 +511,7 @@ describe("cash flow expenses", () => {
     await add("fixed", "Luz", 45_000, "2026-12");
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => [],
+      listCarryovers: async () => [],
       listCashFlowExpenses: repository.listBetween,
       listManualVat: async () => {
         throw new Error("relation does not exist");
@@ -528,6 +532,7 @@ describe("cash flow expenses", () => {
     const listCashFlowExpenses = vi.fn(async () => []);
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => [],
+      listCarryovers: async () => [],
       listCashFlowExpenses,
       listManualVat: async () => [],
       listMonthlyLedger: () => [],

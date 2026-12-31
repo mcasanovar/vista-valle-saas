@@ -1,10 +1,11 @@
 import "server-only";
 
-import { and, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import type { ReservationOrigin } from "@/features/reservations";
 import { invoiceAmountsOf, uncollectedVatClp } from "@/features/reservations";
 import {
+  cashFlowCarryovers,
   payments,
   reservationItems,
   reservations,
@@ -23,6 +24,23 @@ export const allOrigins: readonly ReservationOrigin[] = [
   "whatsapp",
   "admin",
 ];
+
+/**
+ * The day a reservation counts on in the summary: its check-in or, when the
+ * administrator moved it to a later month (`carry-over-late-reservations`),
+ * the first day of that month. `greatest` ignores the null of one never moved.
+ * Every figure uses it, so a moved reservation leaves its month in all of them.
+ */
+const countingDay = sql<string>`greatest(${reservations.checkIn}, ${cashFlowCarryovers.month})`;
+
+const movedToMonth = eq(cashFlowCarryovers.reservationId, reservations.id);
+
+function countsWithin(range: AdminDashboardMonthRange) {
+  return and(
+    sql`${countingDay} >= ${range.from}::date`,
+    sql`${countingDay} <= ${range.to}::date`
+  );
+}
 
 export type AdminDashboardMonthRange = Readonly<{
   /** Inclusive, `YYYY-MM-DD`. */
@@ -49,7 +67,7 @@ export type AdminDashboardDailySales = Readonly<{
   /** `YYYY-MM-DD`. */
   day: string;
   amountClp: number;
-  /** Valid (`confirmed`/`completed`) reservations checking in that day, regardless of payment status - shown alongside the amount so a hover can explain a day's activity, not just its revenue. */
+  /** Valid (`confirmed`/`completed`) reservations counting that day (see `countingDay`), regardless of payment status - shown alongside the amount so a hover can explain a day's activity, not just its revenue. */
   reservationCount: number;
 }>;
 
@@ -57,7 +75,7 @@ export type AdminDashboardMonthlySummary = Readonly<{
   approvedRevenueClp: number;
   /** Approved revenue plus the IVA of invoiced reservations it does not include yet, so every invoice's IVA counts once. */
   totalEarnedClp: number;
-  /** IVA of the valid reservations checking in during the period that require an invoice, paid or not. */
+  /** IVA of the valid reservations counting in the period that require an invoice, paid or not. */
   invoiceVatClp: number;
   /** IVA invoiced in each `YYYY-MM` of `vatRange`; a month without invoices is absent. */
   vatByMonthClp: Readonly<Record<string, number>>;
@@ -86,6 +104,13 @@ export function everyDayOf(range: AdminDashboardMonthRange): readonly string[] {
   return days;
 }
 
+/** Also reused by `dashboard.ts`, for the average and its mock aggregator. */
+export function occupancyPercentageOf(occupied: number, available: number) {
+  return available === 0
+    ? 0
+    : Math.min(100, Math.round((occupied / available) * 100));
+}
+
 /** Also reused by `dashboard.ts`'s mock aggregator. */
 export function isWithin(day: string, range: AdminDashboardMonthRange) {
   return day >= range.from && day <= range.to;
@@ -93,18 +118,18 @@ export function isWithin(day: string, range: AdminDashboardMonthRange) {
 
 /** Also reused by `dashboard.ts`'s mock aggregator. */
 export function vatByMonthOf(
-  invoices: readonly Readonly<{ checkIn: string; totalClp: number }>[]
+  invoices: readonly Readonly<{ day: string; totalClp: number }>[]
 ): Readonly<Record<string, number>> {
   const byMonth: Record<string, number> = {};
-  for (const { checkIn, totalClp } of invoices) {
-    const month = checkIn.slice(0, 7);
+  for (const { day, totalClp } of invoices) {
+    const month = day.slice(0, 7);
     byMonth[month] = (byMonth[month] ?? 0) + invoiceAmountsOf(totalClp).vatClp;
   }
   return Object.freeze(byMonth);
 }
 
 /**
- * Counts reservations checking in during `range` by status, and sums the
+ * Counts the reservations of `range` by status, and sums the
  * approved-payment revenue of the valid (`confirmed`/`completed`) ones -
  * see design.md decision 3 for why this is one query instead of joining
  * every metric together.
@@ -114,11 +139,6 @@ async function queryReservationCountsAndRevenue(
   range: AdminDashboardMonthRange,
   vatRange?: AdminDashboardMonthRange
 ) {
-  const checkInInRange = and(
-    gte(reservations.checkIn, range.from),
-    lte(reservations.checkIn, range.to)
-  );
-
   const [statusRows, [revenueRow], invoiceRows] = await Promise.all([
     db
       .select({
@@ -126,7 +146,8 @@ async function queryReservationCountsAndRevenue(
         status: reservations.status,
       })
       .from(reservations)
-      .where(checkInInRange)
+      .leftJoin(cashFlowCarryovers, movedToMonth)
+      .where(countsWithin(range))
       .groupBy(reservations.status),
     db
       .select({
@@ -134,9 +155,10 @@ async function queryReservationCountsAndRevenue(
       })
       .from(payments)
       .innerJoin(reservations, eq(payments.reservationId, reservations.id))
+      .leftJoin(cashFlowCarryovers, movedToMonth)
       .where(
         and(
-          checkInInRange,
+          countsWithin(range),
           eq(payments.status, "approved"),
           inArray(reservations.status, validStatuses)
         )
@@ -144,28 +166,22 @@ async function queryReservationCountsAndRevenue(
     db
       .select({
         approvedClp: sql<number>`coalesce(sum(${payments.amountClp}) filter (where ${payments.status} = 'approved'), 0)::int`,
-        checkIn: reservations.checkIn,
+        day: sql<string>`${countingDay}::text`,
         totalClp: reservations.totalClp,
       })
       .from(reservations)
+      .leftJoin(cashFlowCarryovers, movedToMonth)
       .leftJoin(payments, eq(payments.reservationId, reservations.id))
       .where(
         and(
           // One query for both: the invoices of the period and those whose
           // IVA the cash flow subtracts, which start a month earlier.
-          or(
-            checkInInRange,
-            vatRange &&
-              and(
-                gte(reservations.checkIn, vatRange.from),
-                lte(reservations.checkIn, vatRange.to)
-              )
-          ),
+          or(countsWithin(range), vatRange && countsWithin(vatRange)),
           eq(reservations.invoiceRequested, true),
           inArray(reservations.status, validStatuses)
         )
       )
-      .groupBy(reservations.id),
+      .groupBy(reservations.id, cashFlowCarryovers.reservationId),
   ]);
 
   const validReservationCount = statusRows
@@ -177,9 +193,7 @@ async function queryReservationCountsAndRevenue(
     statusRows.find((row) => row.status === "no_show")?.count ?? 0;
 
   const approvedRevenueClp = revenueRow?.approvedRevenueClp ?? 0;
-  const invoicedRows = invoiceRows.filter((row) =>
-    isWithin(row.checkIn, range)
-  );
+  const invoicedRows = invoiceRows.filter((row) => isWithin(row.day, range));
 
   return {
     approvedRevenueClp,
@@ -196,7 +210,7 @@ async function queryReservationCountsAndRevenue(
     ),
     validReservationCount,
     vatByMonthClp: vatByMonthOf(
-      invoiceRows.filter((row) => vatRange && isWithin(row.checkIn, vatRange))
+      invoiceRows.filter((row) => vatRange && isWithin(row.day, vatRange))
     ),
   };
 }
@@ -213,13 +227,10 @@ async function queryChannelBreakdown(
       reservationCount: sql<number>`count(distinct ${reservations.id})::int`,
     })
     .from(reservations)
+    .leftJoin(cashFlowCarryovers, movedToMonth)
     .leftJoin(payments, eq(payments.reservationId, reservations.id))
     .where(
-      and(
-        gte(reservations.checkIn, range.from),
-        lte(reservations.checkIn, range.to),
-        inArray(reservations.status, validStatuses)
-      )
+      and(countsWithin(range), inArray(reservations.status, validStatuses))
     )
     .groupBy(reservations.origin);
 
@@ -240,7 +251,9 @@ async function queryChannelBreakdown(
  * with at least one approved payment (spec: "Reserva confirmada sin pago
  * aprobado"). Available nights use the room's `createdAt` as a best-effort
  * inception bound, since the schema has no room-status history (design.md
- * decision 4) - a currently inactive room is excluded entirely.
+ * decision 4) - a currently inactive room is excluded entirely. The nights a
+ * moved reservation slept before the month it counts in are added to that
+ * month, on top of its own, so the percentage stops at 100.
  */
 async function queryRoomOccupancy(
   db: ProductionDatabase,
@@ -262,7 +275,10 @@ async function queryRoomOccupancy(
   const occupiedRows = await db
     .select({
       occupiedNights: sql<number>`coalesce(sum(
-        greatest(0, least(${reservations.checkOut}::date, ${exclusiveEnd}::date) - greatest(${reservations.checkIn}::date, ${range.from}::date))
+        greatest(0, least(${reservations.checkOut}, ${exclusiveEnd}::date) - greatest(${countingDay}, ${range.from}::date))
+        + case when ${cashFlowCarryovers.month} between ${range.from}::date and ${range.to}::date
+          then greatest(0, least(${reservations.checkOut}, ${cashFlowCarryovers.month}) - ${reservations.checkIn})
+          else 0 end
       ), 0)::int`,
       roomId: reservationItems.roomId,
     })
@@ -271,11 +287,13 @@ async function queryRoomOccupancy(
       reservations,
       eq(reservationItems.reservationId, reservations.id)
     )
+    .leftJoin(cashFlowCarryovers, movedToMonth)
     .where(
       and(
         inArray(reservations.status, validStatuses),
-        sql`${reservations.checkIn} < ${exclusiveEnd}::date`,
-        sql`${reservations.checkOut} > ${range.from}::date`,
+        sql`${countingDay} < ${exclusiveEnd}::date`,
+        // A moved stay may have ended before the month it counts in.
+        sql`greatest(${reservations.checkOut}, ${cashFlowCarryovers.month} + 1) > ${range.from}::date`,
         sql`exists (
           select 1 from ${payments}
           where ${payments.reservationId} = ${reservations.id}
@@ -300,10 +318,10 @@ async function queryRoomOccupancy(
       const occupiedNights = occupiedByRoom.get(room.id) ?? 0;
       return Object.freeze({
         availableNights,
-        occupancyPercentage:
-          availableNights === 0
-            ? 0
-            : Math.round((occupiedNights / availableNights) * 100),
+        occupancyPercentage: occupancyPercentageOf(
+          occupiedNights,
+          availableNights
+        ),
         occupiedNights,
         roomId: room.id,
         roomName: room.name ?? "",
@@ -320,19 +338,16 @@ async function queryDailySales(
   const rows = await db
     .select({
       amountClp: sql<number>`coalesce(sum(${payments.amountClp}) filter (where ${payments.status} = 'approved'), 0)::int`,
-      day: reservations.checkIn,
+      day: sql<string>`${countingDay}::text`,
       reservationCount: sql<number>`count(distinct ${reservations.id})::int`,
     })
     .from(reservations)
+    .leftJoin(cashFlowCarryovers, movedToMonth)
     .leftJoin(payments, eq(payments.reservationId, reservations.id))
     .where(
-      and(
-        gte(reservations.checkIn, range.from),
-        lte(reservations.checkIn, range.to),
-        inArray(reservations.status, validStatuses)
-      )
+      and(countsWithin(range), inArray(reservations.status, validStatuses))
     )
-    .groupBy(reservations.checkIn);
+    .groupBy(countingDay);
 
   const byDay = new Map(rows.map((row) => [row.day, row]));
   return Object.freeze(

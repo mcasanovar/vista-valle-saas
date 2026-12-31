@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { createDatabaseBoundary } from "@/infrastructure/database/server";
 import { createProductionDatabase } from "@/infrastructure/database/client";
 import {
@@ -147,7 +149,15 @@ export default async function ReservationsPage({
 
   return (
     <section className="space-y-4">
-      <h1 className="font-heading text-title">Reservas</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-heading text-title">Reservas</h1>
+        <Link
+          href="/admin/reservas/mes-siguiente"
+          className="inline-flex min-h-11 items-center rounded-md border border-border bg-card px-4 text-sm font-semibold text-accent hover:bg-muted"
+        >
+          Pasar al mes siguiente
+        </Link>
+      </div>
       <ReservationsFilterBar
         values={{
           checkInFrom: query.checkInFrom,

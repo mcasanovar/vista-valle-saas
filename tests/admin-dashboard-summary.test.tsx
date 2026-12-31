@@ -118,6 +118,7 @@ describe("admin dashboard aggregate", () => {
   it("calculates mock KPIs and monthly breakdowns for the requested month", async () => {
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => alerts,
+      listCarryovers: async () => [],
       listCashFlowExpenses: async () => [],
       listManualVat: async () => [],
       listMonthlyLedger: () => ledger,
@@ -167,6 +168,7 @@ describe("admin dashboard aggregate", () => {
   it("defaults to the current calendar month when none is requested", async () => {
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => [],
+      listCarryovers: async () => [],
       listCashFlowExpenses: async () => [],
       listManualVat: async () => [],
       listMonthlyLedger: () => [],
@@ -215,6 +217,7 @@ describe("admin dashboard aggregate", () => {
     ];
     const source = createAdminDashboardSource("mock", {
       listAlerts: async () => [],
+      listCarryovers: async () => [],
       listCashFlowExpenses: async () => [],
       listManualVat: async () => [],
       listMonthlyLedger: () => yearLedger,
@@ -290,7 +293,13 @@ const cashFlowActions = {
 };
 
 const emptySummary: AdminDashboardSummary = {
-  cashFlow: { currentMonth: "2026-10", expenses: [], vat: [], vatEditable: true },
+  cashFlow: {
+    carryovers: [],
+    currentMonth: "2026-10",
+    expenses: [],
+    vat: [],
+    vatEditable: true,
+  },
   cancelledReservationCount: 0,
   channelBreakdown: [],
   dailySales: [],

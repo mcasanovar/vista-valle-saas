@@ -25,8 +25,41 @@ export type CashFlowVat = Readonly<{
   month: string;
 }>;
 
+/** A reservation the summary counts in a later month than its check-in. */
+export type CashFlowCarryover = Readonly<{
+  /** What it adds to «Total ganado» today: approved payments plus its IVA. */
+  amountClp: number;
+  checkIn: string;
+  guest: string;
+  /** The month it counts in. */
+  month: string;
+  /** Its payment is not fully recorded yet, so the amount will grow. */
+  paymentPending: boolean;
+  reservationId: string;
+}>;
+
+/** A reservation of a month, to choose whether it counts in the next one. */
+export type CashFlowReservation = Readonly<{
+  /** `YYYY-MM-DD`. */
+  checkIn: string;
+  checkOut: string;
+  /** Later month it was moved to; absent while it counts in its own. */
+  countsInMonth?: string;
+  createdAt: Date;
+  guest: string;
+  id: string;
+  paymentPending: boolean;
+  /** What the guest owes in total, IVA included when invoiced. */
+  totalClp: number;
+}>;
+
 /** What the summary loads to draw the cash flow of its period. */
 export type CashFlowData = Readonly<{
+  /**
+   * Reservations moved into or out of the period, already counted in the total
+   * earned of the month they moved to; `null` when they could not be read.
+   */
+  carryovers: readonly CashFlowCarryover[] | null;
   /** The calendar month in course: a year does not count installments past it. */
   currentMonth: string;
   expenses: readonly CashFlowExpense[];
@@ -49,6 +82,18 @@ export type CashFlowResult = Readonly<{
   /** Share of the income, from 0 to 1; `null` without income. */
   margin: number | null;
   profitClp: number;
+}>;
+
+/** Which part of the period's income was moved in, and what was moved out. */
+export type CashFlowIncome = Readonly<{
+  /** Moved in from an earlier period: the «remanente». */
+  incoming: readonly CashFlowCarryover[];
+  incomingClp: number;
+  /** Moved out to a later period: not part of this income. */
+  outgoing: readonly CashFlowCarryover[];
+  outgoingClp: number;
+  /** Earned by the reservations of the period itself. */
+  ownClp: number;
 }>;
 
 export type CashFlowStatement = Readonly<{
@@ -103,6 +148,10 @@ export function previousMonth(month: string) {
   return addMonths(month, -1);
 }
 
+export function nextMonth(month: string) {
+  return addMonths(month, 1);
+}
+
 /** The months a form offers: three years back and one year ahead of `month`. */
 export function cashFlowMonthOptions(month: string): readonly string[] {
   return Array.from({ length: 49 }, (_, index) => addMonths(month, index - 36));
@@ -117,6 +166,46 @@ export function cashFlowMonthsOf(
   return Array.from({ length: 12 }, (_, index) =>
     addMonths(`${period.year}-01`, index)
   ).filter((month) => month <= currentMonth);
+}
+
+/** First and last month of a period. */
+export function cashFlowBoundsOf(
+  period: Readonly<{ month: string | null; year: number }>
+): Readonly<{ from: string; to: string }> {
+  return Object.freeze({
+    from: period.month ?? `${period.year}-01`,
+    to: period.month ?? `${period.year}-12`,
+  });
+}
+
+/**
+ * Splits the total earned, which already counts each reservation in the month
+ * it was moved to, so the cash flow and the rest of the summary always match.
+ * One moved between two months of the same year stays in that year.
+ */
+export function cashFlowIncomeOf(
+  earnedClp: number,
+  carryovers: readonly CashFlowCarryover[],
+  period: Readonly<{ month: string | null; year: number }>
+): CashFlowIncome {
+  const { from, to } = cashFlowBoundsOf(period);
+  const within = (month: string) => month >= from && month <= to;
+  const totalOf = (items: readonly CashFlowCarryover[]) =>
+    items.reduce((total, item) => total + item.amountClp, 0);
+  const incoming = carryovers.filter(
+    (item) => within(item.month) && !within(item.checkIn.slice(0, 7))
+  );
+  const outgoing = carryovers.filter(
+    (item) => !within(item.month) && within(item.checkIn.slice(0, 7))
+  );
+  const incomingClp = totalOf(incoming);
+  return Object.freeze({
+    incoming: Object.freeze(incoming),
+    incomingClp,
+    outgoing: Object.freeze(outgoing),
+    outgoingClp: totalOf(outgoing),
+    ownClp: earnedClp - incomingClp,
+  });
 }
 
 /**
@@ -262,6 +351,12 @@ export function parseCashFlowMonth(value: unknown) {
 export function parseCashFlowExpenseId(value: unknown) {
   if (typeof value !== "string" || !idPattern.test(value))
     throw new CashFlowInputError("No encontramos ese gasto.");
+  return value;
+}
+
+export function parseCashFlowReservationId(value: unknown) {
+  if (typeof value !== "string" || !idPattern.test(value))
+    throw new CashFlowInputError("No encontramos esa reserva.");
   return value;
 }
 
