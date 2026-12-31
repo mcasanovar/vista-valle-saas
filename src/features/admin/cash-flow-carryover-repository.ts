@@ -5,7 +5,7 @@ import {
 } from "./cash-flow";
 
 /**
- * The reservations the cash flow counts in the month after their check-in
+ * The reservations the summary counts in the month after their check-in
  * (`carry-over-late-reservations`). Only that month is stored: dates, payments
  * and invoices are always read from the reservation itself.
  */

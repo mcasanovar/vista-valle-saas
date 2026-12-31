@@ -25,7 +25,7 @@ export type CashFlowVat = Readonly<{
   month: string;
 }>;
 
-/** A reservation the cash flow counts in a later month than its check-in. */
+/** A reservation the summary counts in a later month than its check-in. */
 export type CashFlowCarryover = Readonly<{
   /** What it adds to «Total ganado» today: approved payments plus its IVA. */
   amountClp: number;
@@ -56,8 +56,8 @@ export type CashFlowReservation = Readonly<{
 /** What the summary loads to draw the cash flow of its period. */
 export type CashFlowData = Readonly<{
   /**
-   * Reservations moved into or out of the period; `null` when they could not
-   * be read.
+   * Reservations moved into or out of the period, already counted in the total
+   * earned of the month they moved to; `null` when they could not be read.
    */
   carryovers: readonly CashFlowCarryover[] | null;
   /** The calendar month in course: a year does not count installments past it. */
@@ -84,14 +84,16 @@ export type CashFlowResult = Readonly<{
   profitClp: number;
 }>;
 
+/** Which part of the period's income was moved in, and what was moved out. */
 export type CashFlowIncome = Readonly<{
   /** Moved in from an earlier period: the «remanente». */
   incoming: readonly CashFlowCarryover[];
   incomingClp: number;
-  /** Moved out to a later period. */
+  /** Moved out to a later period: not part of this income. */
   outgoing: readonly CashFlowCarryover[];
   outgoingClp: number;
-  totalClp: number;
+  /** Earned by the reservations of the period itself. */
+  ownClp: number;
 }>;
 
 export type CashFlowStatement = Readonly<{
@@ -177,9 +179,9 @@ export function cashFlowBoundsOf(
 }
 
 /**
- * The period's income: what it earned, minus the reservations moved out of it,
- * plus those moved in. One moved between two months of the same year stays in
- * the year, so it changes neither side.
+ * Splits the total earned, which already counts each reservation in the month
+ * it was moved to, so the cash flow and the rest of the summary always match.
+ * One moved between two months of the same year stays in that year.
  */
 export function cashFlowIncomeOf(
   earnedClp: number,
@@ -197,13 +199,12 @@ export function cashFlowIncomeOf(
     (item) => !within(item.month) && within(item.checkIn.slice(0, 7))
   );
   const incomingClp = totalOf(incoming);
-  const outgoingClp = totalOf(outgoing);
   return Object.freeze({
     incoming: Object.freeze(incoming),
     incomingClp,
     outgoing: Object.freeze(outgoing),
-    outgoingClp,
-    totalClp: earnedClp - outgoingClp + incomingClp,
+    outgoingClp: totalOf(outgoing),
+    ownClp: earnedClp - incomingClp,
   });
 }
 

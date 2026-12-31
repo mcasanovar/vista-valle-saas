@@ -32,6 +32,7 @@ import {
   type CashFlowCarryoverRepository,
 } from "@/features/admin/cash-flow-carryover-repository";
 import { createAdminDashboardSource } from "@/features/admin/dashboard";
+import { occupancyPercentageOf } from "@/infrastructure/database/admin-dashboard-summary-source";
 
 const id = "00000000-0000-4000-8000-000000000101";
 const reservation = {
@@ -84,64 +85,27 @@ describe("cash flow income", () => {
     carryover("2026-12-30", "2027-01", 40_000),
   ];
 
-  it("takes the money out of its month and adds it to the next", () => {
+  it("tells the remanente apart from what the month earned itself", () => {
     expect(
       cashFlowIncomeOf(100_000, items, { month: "2026-12", year: 2026 })
     ).toMatchObject({
       incomingClp: 20_000,
       outgoingClp: 40_000,
-      totalClp: 80_000,
+      ownClp: 80_000,
     });
     expect(
-      cashFlowIncomeOf(5_000, items, { month: "2027-01", year: 2027 })
-    ).toMatchObject({
-      incomingClp: 40_000,
-      outgoingClp: 0,
-      totalClp: 45_000,
-    });
+      cashFlowIncomeOf(45_000, items, { month: "2027-01", year: 2027 })
+    ).toMatchObject({ incomingClp: 40_000, outgoingClp: 0, ownClp: 5_000 });
   });
 
-  it("only moves between years what crosses them", () => {
+  it("only names in a year what crosses it", () => {
     const year = cashFlowIncomeOf(1_000_000, items, {
       month: null,
       year: 2026,
     });
-    expect(year).toMatchObject({
-      incomingClp: 10_000,
-      outgoingClp: 40_000,
-      totalClp: 970_000,
-    });
+    expect(year).toMatchObject({ incomingClp: 10_000, outgoingClp: 40_000 });
     expect(year.incoming).toHaveLength(1);
     expect(year.outgoing).toHaveLength(1);
-  });
-
-  it("neither loses nor repeats money across months and years", () => {
-    const earned: Record<string, number> = {
-      "2025-12": 100_000,
-      "2026-01": 200_000,
-      "2026-11": 300_000,
-      "2026-12": 400_000,
-      "2027-01": 500_000,
-    };
-    const months = Object.entries(earned).map(
-      ([month, clp]) =>
-        cashFlowIncomeOf(clp, items, { month, year: Number(month.slice(0, 4)) })
-          .totalClp
-    );
-    const years = [2025, 2026, 2027].map(
-      (year) =>
-        cashFlowIncomeOf(
-          Object.entries(earned)
-            .filter(([month]) => month.startsWith(String(year)))
-            .reduce((total, [, clp]) => total + clp, 0),
-          items,
-          { month: null, year }
-        ).totalClp
-    );
-    const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
-    expect(sum(months)).toBe(1_500_000);
-    expect(sum(years)).toBe(1_500_000);
-    expect(years[1]).toBe(months[1]! + months[2]! + months[3]!);
   });
 });
 
@@ -207,58 +171,117 @@ describe("moving a reservation to the next month", () => {
     expect(captureServerException).toHaveBeenCalledTimes(2);
   });
 
-  it("changes the cash flow and no other figure of the summary", async () => {
+  it("counts it in every figure of the next month and in none of its own", async () => {
+    const stay = {
+      checkIn: "2026-12-30",
+      // Two nights in December and two in January.
+      checkOut: "2027-01-03",
+      id,
+      invoicedNetClp: 42_000,
+      origin: "whatsapp" as const,
+      payments: [{ amountClp: 49_980, status: "approved" as const }],
+      roomId: "valle",
+      status: "confirmed" as const,
+    };
     const summaryOf = (
-      month: string | null,
-      listCarryovers: CashFlowCarryoverRepository["listBetween"]
+      period: Readonly<{ month: string | null; year: number }>,
+      countsInMonth?: string
     ) =>
       createAdminDashboardSource("mock", {
         listAlerts: async () => [],
-        listCarryovers,
+        listCarryovers: repository.listBetween,
         listCashFlowExpenses: async () => [],
         listManualVat: async () => [],
-        listMonthlyLedger: () => [
+        listMonthlyLedger: () => [{ ...stay, countsInMonth }],
+        listRecentReservations: () => [],
+        listRooms: () => [
           {
-            checkIn: "2026-12-30",
-            checkOut: "2026-12-31",
-            id,
-            invoicedNetClp: 42_000,
-            origin: "whatsapp",
-            payments: [{ amountClp: 49_980, status: "approved" }],
-            roomId: "valle",
-            status: "confirmed",
+            active: true,
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            id: "valle",
+            name: "Valle",
           },
         ],
-        listRecentReservations: () => [],
-        listRooms: () => [],
-      })!.getSummary({ month, year: 2026 });
+      })!.getSummary(period);
+    const december = { month: "2026-12", year: 2026 };
+    const january = { month: "2027-01", year: 2027 };
+    const figuresOf = async (
+      period: Readonly<{ month: string | null; year: number }>,
+      countsInMonth?: string
+    ) => {
+      const summary = await summaryOf(period, countsInMonth);
+      return {
+        channel: summary.channelBreakdown.find(
+          ({ origin }) => origin === "whatsapp"
+        ),
+        earned: summary.kpis.totalEarnedClp,
+        invoiceVat: summary.kpis.invoiceVatClp,
+        nights: summary.roomOccupancy[0]!.occupiedNights,
+        reservations: summary.kpis.validReservationCount,
+        sales: summary.dailySales.filter(({ amountClp }) => amountClp > 0),
+      };
+    };
+    const empty = {
+      channel: { approvedAmountClp: 0, reservationCount: 0 },
+      earned: 0,
+      invoiceVat: 0,
+      nights: 0,
+      reservations: 0,
+      sales: [],
+    };
+    const counted = {
+      channel: { approvedAmountClp: 49_980, reservationCount: 1 },
+      earned: 49_980,
+      invoiceVat: 7_980,
+      reservations: 1,
+    };
 
-    const { cashFlow: before, ...untouched } = await summaryOf(
-      "2026-12",
-      repository.listBetween
-    );
-    await moveCashFlowReservationAction(
-      form({ moved: "true", reservationId: id })
-    );
-    const { cashFlow, ...others } = await summaryOf(
-      "2026-12",
-      repository.listBetween
-    );
-    expect(others).toEqual(untouched);
-    expect(before?.carryovers).toEqual([]);
-    expect(cashFlow?.carryovers).toHaveLength(1);
-    // Its IVA is still December's, which January pays.
+    expect(await figuresOf(december)).toMatchObject({ ...counted, nights: 2 });
+    expect(await figuresOf(december, "2027-01")).toMatchObject(empty);
+    expect(await figuresOf(january, "2027-01")).toMatchObject({
+      ...counted,
+      nights: 4,
+      sales: [{ amountClp: 49_980, day: "2027-01-01", reservationCount: 1 }],
+    });
     expect(
-      (await summaryOf("2027-01", repository.listBetween)).cashFlow?.vat
-    ).toEqual([{ calculatedClp: 7_980, month: "2027-01" }]);
+      await figuresOf({ month: null, year: 2026 }, "2027-01")
+    ).toMatchObject(empty);
 
-    const unavailable = await summaryOf("2026-12", async () => {
-      throw new Error("relation does not exist");
+    // Its IVA goes along: January's, so February pays it.
+    const vatPaidIn = async (month: string) =>
+      (await summaryOf({ month, year: 2027 }, "2027-01")).cashFlow?.vat;
+    expect(await vatPaidIn("2027-01")).toEqual([
+      { calculatedClp: 0, month: "2027-01" },
+    ]);
+    expect(await vatPaidIn("2027-02")).toEqual([
+      { calculatedClp: 7_980, month: "2027-02" },
+    ]);
+
+    // Dates changed into the month it was moved to: it counts by its check-in.
+    expect(await figuresOf(december, "2026-12")).toMatchObject({
+      ...counted,
+      nights: 2,
     });
-    expect(unavailable.cashFlow).toMatchObject({
-      carryovers: null,
-      expenses: [],
-    });
+  });
+
+  it("never shows more than a full month", () => {
+    expect(occupancyPercentageOf(33, 31)).toBe(100);
+    expect(occupancyPercentageOf(0, 0)).toBe(0);
+  });
+
+  it("keeps the summary when it cannot tell which ones were moved", async () => {
+    const summary = await createAdminDashboardSource("mock", {
+      listAlerts: async () => [],
+      listCarryovers: async () => {
+        throw new Error("connection lost");
+      },
+      listCashFlowExpenses: async () => [],
+      listManualVat: async () => [],
+      listMonthlyLedger: () => [],
+      listRecentReservations: () => [],
+      listRooms: () => [],
+    })!.getSummary({ month: "2026-12", year: 2026 });
+    expect(summary.cashFlow).toMatchObject({ carryovers: null, expenses: [] });
   });
 });
 

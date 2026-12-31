@@ -110,16 +110,88 @@ if (!enabled) {
       expect(await movedIn("2042-02", "2042-12")).toEqual([]);
     });
 
-    it("adds up to the same amount the summary counts in its month", async () => {
-      const summary = await getAdminDashboardMonthlySummary(db, {
-        from: "2041-12-01",
-        to: "2041-12-31",
+    it("counts them in every figure of January, and only what stayed in December", async () => {
+      const [room] = await db
+        .insert(schema.rooms)
+        .values({
+          active: true,
+          baseNightlyPriceClp: 42_000,
+          bathroomDescription: "Baño privado",
+          bedConfiguration: "Una cama",
+          bedCount: 1,
+          capacity: 2,
+          description: "Habitación de prueba",
+          name: "Habitación Remanente",
+          slug: "habitacion-remanente",
+        })
+        .returning({ id: schema.rooms.id });
+      // Leaves on January 2nd: two nights in December and one in January.
+      await sql`update reservations set check_out = '2042-01-02' where id = ${ids.paid!}`;
+      for (const [name, nights] of [
+        ["paid", 3],
+        ["kept", 1],
+      ] as const)
+        await db.insert(schema.reservationItems).values({
+          chargesClp: 0,
+          nightlyPriceClp: 42_000,
+          nights,
+          reservationId: ids[name]!,
+          roomId: room!.id,
+          subtotalClp: 42_000,
+        });
+      const figuresOf = async (from: string, to: string) => {
+        const summary = await getAdminDashboardMonthlySummary(
+          db,
+          { from, to },
+          { from, to }
+        );
+        return {
+          channelClp: summary.channelBreakdown.find(
+            ({ origin }) => origin === "whatsapp"
+          )?.approvedAmountClp,
+          earnedClp: summary.totalEarnedClp,
+          nights: summary.roomOccupancy.find(
+            ({ roomId }) => roomId === room!.id
+          )?.occupiedNights,
+          reservations: summary.validReservationCount,
+          sales: summary.dailySales
+            .filter(({ reservationCount }) => reservationCount > 0)
+            .map(({ amountClp, day }) => `${day} ${amountClp}`),
+          vatByMonthClp: summary.vatByMonthClp,
+          vatClp: summary.invoiceVatClp,
+        };
+      };
+      expect(await figuresOf("2041-12-01", "2041-12-31")).toEqual({
+        channelClp: 42_000,
+        earnedClp: 42_000,
+        nights: 1,
+        reservations: 1,
+        sales: ["2041-12-30 42000"],
+        vatByMonthClp: {},
+        vatClp: 0,
       });
-      expect(summary.totalEarnedClp).toBe(42_000 + 7_980 + 42_000);
-      const movedClp = (
-        await repository.listBetween("2041-12", "2041-12")
-      ).reduce((total, { amountClp }) => total + amountClp, 0);
-      expect(summary.totalEarnedClp - movedClp).toBe(42_000);
+      const january = {
+        channelClp: 42_000,
+        earnedClp: 42_000 + 7_980,
+        nights: 3,
+        reservations: 2,
+        sales: ["2042-01-01 42000"],
+        vatByMonthClp: { "2042-01": 7_980 },
+        vatClp: 7_980,
+      };
+      expect(await figuresOf("2042-01-01", "2042-01-31")).toEqual(january);
+      expect(await figuresOf("2042-01-01", "2042-12-31")).toEqual(january);
+      expect(await figuresOf("2042-02-01", "2042-02-28")).toMatchObject({
+        earnedClp: 0,
+        nights: 0,
+        reservations: 0,
+      });
+      const both = await figuresOf("2041-12-01", "2042-01-31");
+      expect(both).toMatchObject({
+        earnedClp: 91_980,
+        nights: 4,
+        reservations: 3,
+      });
     });
 
     it("lists the month's valid reservations and which ones were moved", async () => {

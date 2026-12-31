@@ -34,9 +34,9 @@ export default async function CarryoverReservationsPage({
         <h1 className="font-heading text-title">Pasar al mes siguiente</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Marca las reservas de {cashFlowMonthLabel(month)} que llegaron después
-          de cerrar el mes. En el flujo de caja su plata cuenta como remanente
-          en {cashFlowMonthLabel(following)}. Las fechas, los pagos y el resto
-          del resumen no cambian.
+          de cerrar el mes. En todo el resumen, con su IVA y sus noches, cuentan
+          en {cashFlowMonthLabel(following)}. Sus fechas, sus pagos y el
+          calendario no cambian.
         </p>
       </header>
       <nav
@@ -76,7 +76,7 @@ export default async function CarryoverReservationsPage({
         />
       )}
       <Link className={linkClass} href={`/admin?month=${following}`}>
-        Ver el flujo de caja de {cashFlowMonthLabel(following)}
+        Ver el resumen de {cashFlowMonthLabel(following)}
       </Link>
     </section>
   );

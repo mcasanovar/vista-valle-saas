@@ -268,16 +268,20 @@ describe("cash flow section", () => {
     expect(screen.queryByText("Utilidad neta")).not.toBeInTheDocument();
   });
 
-  it("moves late reservations between months and shows them as the remanente", () => {
+  it("shows the remanente inside the income, and apart what left the month", () => {
     const { unmount } = render(
       <Harness data={dataWith([light], { carryovers: [late] })} />
     );
-    // 119.000 earned, minus the 42.000 that January keeps.
-    expect(digits(rowOf("Ingresos"))).toContain("77.000");
-    expect(digits(screen.getByRole("list", { name: "Pasa a enero" }))).toBe(
-      "AnaRojas,entradael30dic(pagopendiente)$42.000"
-    );
-    expect(digits(rowOf("Utilidad operacional"))).toContain("32.000");
+    // The total earned already leaves it out.
+    expect(digits(rowOf("Ingresos"))).toContain("119.000");
+    expect(
+      digits(
+        screen.getByRole("list", {
+          name: "Pasan a enero y no cuentan en este mes",
+        })
+      )
+    ).toBe("AnaRojas,entradael30dic(pagopendiente)$42.000");
+    expect(digits(rowOf("Utilidad operacional"))).toContain("74.000");
     expect(
       screen.getByRole("link", { name: "Elegir reservas que pasan a enero" })
     ).toHaveAttribute("href", "/admin/reservas/mes-siguiente?month=2026-12");
@@ -287,24 +291,26 @@ describe("cash flow section", () => {
       <CashFlowSection
         actions={actionsWith()}
         data={dataWith([], { carryovers: [late], currentMonth: "2027-01" })}
-        earnedClp={100_000}
+        earnedClp={142_000}
         onChange={vi.fn()}
         period={{ month: "2027-01", year: 2027 }}
       />
     );
     expect(digits(rowOf("Ingresos"))).toContain("142.000");
     expect(
+      screen.getByText("Reservas del mes").parentElement
+    ).toHaveTextContent("100.000");
+    expect(
       screen.getByRole("list", { name: "Remanente del mes anterior" })
     ).toHaveTextContent("Ana Rojas");
   });
 
-  it("says that moved reservations could not be read and offers no choice", () => {
+  it("says that it cannot name the moved reservations", () => {
     render(<Harness data={dataWith([light], { carryovers: null })} />);
     expect(digits(rowOf("Ingresos"))).toContain("119.000");
     expect(
-      screen.getByText(/No pudimos leer las reservas que pasaste/)
+      screen.getByText(/No pudimos mostrar qué reservas pasaron/)
     ).toBeVisible();
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("lets the IVA be set by hand, says so, and goes back to the calculated one", async () => {

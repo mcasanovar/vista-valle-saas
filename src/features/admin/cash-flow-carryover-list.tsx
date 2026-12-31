@@ -36,7 +36,7 @@ const formatLodgingDate = (value: string) =>
   lodgingDate.format(new Date(`${value}T12:00:00.000Z`));
 
 /**
- * Picks which reservations of a closed month the cash flow counts in the next
+ * Picks which reservations of a closed month the summary counts in the next
  * one (`carry-over-late-reservations`). Each box saves on its own, so undoing
  * is unticking it.
  */

@@ -262,13 +262,12 @@ function vatLabels(month: string | null, vat: readonly CashFlowVat[]) {
   };
 }
 
-/** A step between «Total ganado» and the income: reservations moved in or out. */
+/** The reservations moved into or out of the period, and what they add up to. */
 function CarryoverRows({
   amountClp,
   items,
   label,
 }: Readonly<{
-  /** Signed: below zero when they leave the period. */
   amountClp: number;
   items: readonly CashFlowCarryover[];
   label: string;
@@ -278,8 +277,8 @@ function CarryoverRows({
     <li className="py-2">
       <div className="flex items-baseline justify-between gap-3 text-sm">
         <span className="font-semibold text-[#181d2b]">{label}</span>
-        <span className={`shrink-0 font-semibold ${resultColor(amountClp)}`}>
-          {signedAmount(amountClp)}
+        <span className="shrink-0 font-semibold">
+          {currency.format(amountClp)}
         </span>
       </div>
       <ul aria-label={label}>
@@ -484,9 +483,8 @@ export function CashFlowSection({
     );
 
   const income = cashFlowIncomeOf(earnedClp, data.carryovers ?? [], period);
-  const carriesOver = income.incoming.length + income.outgoing.length > 0;
   const { expensesClp, missingMonths, results, vatClp } = cashFlowStatementOf({
-    earnedClp: income.totalClp,
+    earnedClp,
     expenses: data.expenses,
     months: cashFlowMonthsOf(period, data.currentMonth),
     vatClp: paidVatClp(data.vat),
@@ -618,35 +616,24 @@ export function CashFlowSection({
           <div>
             <h3 className="text-base font-bold text-[#181d2b]">Ingresos</h3>
             <p className="text-[13px] text-muted-foreground">
-              {carriesOver
-                ? "Con las reservas que pasan de un período a otro, con IVA"
-                : `Total ganado del ${periodNoun}, con IVA`}
+              Total ganado del {periodNoun}, con IVA
             </p>
           </div>
           <p className="shrink-0 font-heading text-[23px] font-extrabold text-[#181d2b] laptop:text-[26px]">
-            {signedAmount(income.totalClp)}
+            {signedAmount(earnedClp)}
           </p>
         </div>
         <div className="px-3 pb-2">
-          {carriesOver ? (
+          {income.incoming.length > 0 ? (
             <ul className="divide-y divide-border rounded-lg bg-muted px-3">
               <li className="flex items-baseline justify-between gap-3 py-2 text-sm">
                 <span className="font-semibold text-[#181d2b]">
-                  Total ganado del {periodNoun}
+                  Reservas del {periodNoun}
                 </span>
                 <span className="shrink-0 font-semibold">
-                  {currency.format(earnedClp)}
+                  {currency.format(income.ownClp)}
                 </span>
               </li>
-              <CarryoverRows
-                amountClp={-income.outgoingClp}
-                items={income.outgoing}
-                label={
-                  month
-                    ? `Pasa a ${monthName(nextMonth(month))}`
-                    : "Pasa al año siguiente"
-                }
-              />
               <CarryoverRows
                 amountClp={income.incomingClp}
                 items={income.incoming}
@@ -654,13 +641,26 @@ export function CashFlowSection({
               />
             </ul>
           ) : null}
+          {income.outgoing.length > 0 ? (
+            <ul className="mt-2 rounded-lg border border-border px-3">
+              <CarryoverRows
+                amountClp={income.outgoingClp}
+                items={income.outgoing}
+                label={
+                  month
+                    ? `Pasan a ${monthName(nextMonth(month))} y no cuentan en este mes`
+                    : "Pasan al año siguiente y no cuentan en este"
+                }
+              />
+            </ul>
+          ) : null}
           {data.carryovers ? null : (
             <p className="text-[13px] text-muted-foreground">
-              No pudimos leer las reservas que pasaste al mes siguiente: aquí
-              cada una cuenta en el mes de su entrada.
+              No pudimos mostrar qué reservas pasaron de un mes a otro. Los
+              montos sí las consideran.
             </p>
           )}
-          {month && data.carryovers ? (
+          {month ? (
             <Link
               className="inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:underline"
               href={`/admin/reservas/mes-siguiente?month=${month}`}

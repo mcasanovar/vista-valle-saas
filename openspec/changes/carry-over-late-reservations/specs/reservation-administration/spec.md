@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Elegir reservas que pasan al mes siguiente
-El sistema SHALL ofrecer en Reservas una página con las reservas vigentes que tienen entrada en un mes, de la más reciente a la más antigua, para marcar las que el flujo de caja cuenta en el mes siguiente. El administrador SHALL poder cambiar de mes y deshacer cada marca. Marcar una reserva no SHALL cambiar sus fechas, pagos, factura ni estado.
+El sistema SHALL ofrecer en Reservas una página con las reservas vigentes que tienen entrada en un mes, de la más reciente a la más antigua, para marcar las que el resumen cuenta en el mes siguiente. El administrador SHALL poder cambiar de mes y deshacer cada marca. Marcar una reserva no SHALL cambiar sus fechas, pagos, factura ni estado.
 
 #### Scenario: Reserva de diciembre
 - **WHEN** el administrador marca una reserva con entrada el 30 de diciembre de 2026

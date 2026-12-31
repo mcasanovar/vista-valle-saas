@@ -1038,7 +1038,7 @@ export const cashFlowVatAmounts = pgTable(
 );
 
 /**
- * Reservations whose money the cash flow counts in a later month than their
+ * Reservations the summary counts in a later month than their
  * check-in (`carry-over-late-reservations`), because they arrived once that
  * month was closed. The month is stored as its first day; without a row, a
  * reservation counts in the month of its check-in.

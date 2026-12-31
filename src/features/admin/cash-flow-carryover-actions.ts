@@ -18,7 +18,7 @@ export type CashFlowCarryoverActionResult =
 
 /**
  * Counts a reservation in the month after its check-in, or in its own again
- * when the form carries `moved=false`. Only the cash flow changes: the server
+ * when the form carries `moved=false`. Only the summary changes: the server
  * works the month out from the reservation, never from the form.
  */
 export async function moveCashFlowReservationAction(
