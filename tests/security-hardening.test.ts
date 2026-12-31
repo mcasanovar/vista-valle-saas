@@ -55,6 +55,7 @@ const operationalTables = [
   "reservation_coupons",
   "cash_flow_expenses",
   "cash_flow_vat_amounts",
+  "cash_flow_carryovers",
 ];
 
 const ADMIN_PAGES_ROOT = path.join("app", "(admin-protected)", "admin");

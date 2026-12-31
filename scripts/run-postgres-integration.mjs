@@ -71,6 +71,7 @@ try {
       "tests/postgres-assistant-interaction-audit.integration.test.ts",
       "tests/postgres-edit-reservation-dates.integration.test.ts",
       "tests/postgres-cash-flow-expenses.integration.test.ts",
+      "tests/postgres-cash-flow-carryovers.integration.test.ts",
       "--environment",
       "node",
       // Every integration file shares one live Postgres database with no

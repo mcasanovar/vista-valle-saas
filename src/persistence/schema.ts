@@ -1036,3 +1036,29 @@ export const cashFlowVatAmounts = pgTable(
     ),
   ]
 );
+
+/**
+ * Reservations whose money the cash flow counts in a later month than their
+ * check-in (`carry-over-late-reservations`), because they arrived once that
+ * month was closed. The month is stored as its first day; without a row, a
+ * reservation counts in the month of its check-in.
+ */
+export const cashFlowCarryovers = pgTable(
+  "cash_flow_carryovers",
+  {
+    reservationId: uuid("reservation_id")
+      .primaryKey()
+      .references(() => reservations.id, { onDelete: "restrict" }),
+    month: date("month", { mode: "string" }).notNull(),
+    createdByUserId: uuid("created_by_user_id").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("cash_flow_carryovers_month_idx").on(table.month),
+    check(
+      "cash_flow_carryovers_first_day_of_month",
+      sql`extract(day from ${table.month}) = 1`
+    ),
+  ]
+);

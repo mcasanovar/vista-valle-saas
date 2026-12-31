@@ -41,13 +41,16 @@ import { requireAdministrator } from "@/infrastructure/auth/authorization";
 import { captureServerException } from "@/infrastructure/observability/sentry";
 
 import {
+  cashFlowBoundsOf,
   cashFlowMonthsOf,
   cashFlowVatOf,
   previousMonth,
   type CashFlowData,
   type CashFlowExpense,
 } from "./cash-flow";
+import type { CashFlowCarryoverRepository } from "./cash-flow-carryover-repository";
 import {
+  getCashFlowCarryoverRepository,
   getCashFlowExpenseRepository,
   getCashFlowVatRepository,
 } from "./cash-flow-source";
@@ -414,21 +417,27 @@ type ListCashFlowExpenses = (
   from: string,
   to: string
 ) => Promise<readonly CashFlowExpense[]>;
+type ListCarryovers = CashFlowCarryoverRepository["listBetween"];
 type ListManualVat = CashFlowVatRepository["listBetween"];
 
-type LoadedCashFlow = Pick<CashFlowData, "currentMonth" | "expenses"> &
+type LoadedCashFlow = Pick<
+  CashFlowData,
+  "carryovers" | "currentMonth" | "expenses"
+> &
   Readonly<{ manualVat: Awaited<ReturnType<ListManualVat>> | null }>;
 
-/** Without the amounts set by hand, the cash flow says it uses the calculated ones. */
-async function loadManualVat(
-  from: string,
-  to: string,
-  listManualVat: ListManualVat
-) {
+/**
+ * Without the amounts set by hand, or the reservations moved to another month,
+ * the cash flow goes on and says what it could not read.
+ */
+async function loadOptional<Result>(
+  event: string,
+  load: () => Promise<Result>
+): Promise<Result | null> {
   try {
-    return await listManualVat(from, to);
+    return await load();
   } catch (error) {
-    await captureServerException("cash_flow.manual_vat_load_failed", error);
+    await captureServerException(event, error);
     return null;
   }
 }
@@ -436,21 +445,31 @@ async function loadManualVat(
 /**
  * A failure here only leaves the cash flow out: the rest of the summary stays
  * available, and no profit is shown over expenses that could not be read. Its
- * two queries run one after the other, so they take a single connection while
+ * queries run one after the other, so they take a single connection while
  * the rest of the summary loads.
  */
 async function loadCashFlow(
   period: AdminDashboardPeriod,
-  listExpenses: ListCashFlowExpenses,
-  listManualVat: ListManualVat
+  {
+    listCarryovers,
+    listCashFlowExpenses,
+    listManualVat,
+  }: Pick<
+    AdminDashboardDependencies,
+    "listCarryovers" | "listCashFlowExpenses" | "listManualVat"
+  >
 ): Promise<LoadedCashFlow | null> {
-  const from = period.month ?? `${period.year}-01`;
-  const to = period.month ?? `${period.year}-12`;
+  const { from, to } = cashFlowBoundsOf(period);
   try {
     return Object.freeze({
       currentMonth: currentMonth(),
-      expenses: await listExpenses(from, to),
-      manualVat: await loadManualVat(from, to, listManualVat),
+      expenses: await listCashFlowExpenses(from, to),
+      manualVat: await loadOptional("cash_flow.manual_vat_load_failed", () =>
+        listManualVat(from, to)
+      ),
+      carryovers: await loadOptional("cash_flow.carryovers_load_failed", () =>
+        listCarryovers(from, to)
+      ),
     });
   } catch (error) {
     await captureServerException("cash_flow.expenses_load_failed", error);
@@ -461,9 +480,10 @@ async function loadCashFlow(
 function toCashFlowData(
   period: AdminDashboardPeriod,
   core: MonthlySummaryCore,
-  { currentMonth, expenses, manualVat }: LoadedCashFlow
+  { carryovers, currentMonth, expenses, manualVat }: LoadedCashFlow
 ): CashFlowData {
   return Object.freeze({
+    carryovers,
     currentMonth,
     expenses,
     vat: cashFlowVatOf(
@@ -477,6 +497,7 @@ function toCashFlowData(
 
 type AdminDashboardDependencies = Readonly<{
   listAlerts: () => Promise<readonly OperationalAlert[]>;
+  listCarryovers: ListCarryovers;
   listCashFlowExpenses: ListCashFlowExpenses;
   listManualVat: ListManualVat;
   listMonthlyLedger: () => readonly MockDashboardReservation[];
@@ -486,6 +507,8 @@ type AdminDashboardDependencies = Readonly<{
 
 const dashboardDependencies: AdminDashboardDependencies = Object.freeze({
   listAlerts: async () => (await getOperationalAlerts()) ?? [],
+  listCarryovers: (from, to) =>
+    getCashFlowCarryoverRepository().listBetween(from, to),
   listCashFlowExpenses: (from, to) =>
     getCashFlowExpenseRepository().listBetween(from, to),
   listManualVat: (from, to) => getCashFlowVatRepository().listBetween(from, to),
@@ -542,11 +565,7 @@ export function createAdminDashboardSource(
         ),
         getOperationalAlerts(),
         listAdminReservations(db, { page: 1, pageSize: recentLimit }),
-        loadCashFlow(
-          period,
-          dependencies.listCashFlowExpenses,
-          dependencies.listManualVat
-        ),
+        loadCashFlow(period, dependencies),
       ]);
 
       return toSummary(
@@ -590,11 +609,7 @@ export function createAdminDashboardSource(
         )
       ),
       dependencies.listAlerts(),
-      loadCashFlow(
-        period,
-        dependencies.listCashFlowExpenses,
-        dependencies.listManualVat
-      ),
+      loadCashFlow(period, dependencies),
     ]);
 
     return toSummary(

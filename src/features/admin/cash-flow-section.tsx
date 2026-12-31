@@ -1,20 +1,24 @@
 "use client";
 
 import { Landmark, Pencil, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button, Input, Label } from "@/presentation/atoms";
 
 import {
+  cashFlowIncomeOf,
   cashFlowMonthLabel,
   cashFlowMonthOptions,
   cashFlowMonthsOf,
   cashFlowStatementOf,
   maxCashFlowAmountClp,
   maxCashFlowDescriptionLength,
+  nextMonth,
   paidVatClp,
   previousMonth,
   repeatsMonthly,
+  type CashFlowCarryover,
   type CashFlowCategory,
   type CashFlowData,
   type CashFlowExpense,
@@ -56,6 +60,11 @@ const currency = new Intl.NumberFormat("es-CL", {
 const percentage = new Intl.NumberFormat("es-CL", {
   maximumFractionDigits: 1,
   style: "percent",
+});
+const lodgingDate = new Intl.DateTimeFormat("es-CL", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
 });
 const monthNames = new Intl.ListFormat("es-CL", { type: "conjunction" });
 
@@ -253,6 +262,45 @@ function vatLabels(month: string | null, vat: readonly CashFlowVat[]) {
   };
 }
 
+/** A step between «Total ganado» and the income: reservations moved in or out. */
+function CarryoverRows({
+  amountClp,
+  items,
+  label,
+}: Readonly<{
+  /** Signed: below zero when they leave the period. */
+  amountClp: number;
+  items: readonly CashFlowCarryover[];
+  label: string;
+}>) {
+  if (items.length === 0) return null;
+  return (
+    <li className="py-2">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="font-semibold text-[#181d2b]">{label}</span>
+        <span className={`shrink-0 font-semibold ${resultColor(amountClp)}`}>
+          {signedAmount(amountClp)}
+        </span>
+      </div>
+      <ul aria-label={label}>
+        {items.map((item) => (
+          <li
+            className="flex items-baseline justify-between gap-3 text-[13px] text-muted-foreground"
+            key={item.reservationId}
+          >
+            <span className="min-w-0 break-words">
+              {item.guest}, entrada el{" "}
+              {lodgingDate.format(new Date(`${item.checkIn}T12:00:00.000Z`))}
+              {item.paymentPending ? " (pago pendiente)" : ""}
+            </span>
+            <span className="shrink-0">{currency.format(item.amountClp)}</span>
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
+
 function VatForm({
   amountClp,
   disabled,
@@ -435,8 +483,10 @@ export function CashFlowSection({
       </section>
     );
 
+  const income = cashFlowIncomeOf(earnedClp, data.carryovers ?? [], period);
+  const carriesOver = income.incoming.length + income.outgoing.length > 0;
   const { expensesClp, missingMonths, results, vatClp } = cashFlowStatementOf({
-    earnedClp,
+    earnedClp: income.totalClp,
     expenses: data.expenses,
     months: cashFlowMonthsOf(period, data.currentMonth),
     vatClp: paidVatClp(data.vat),
@@ -568,12 +618,56 @@ export function CashFlowSection({
           <div>
             <h3 className="text-base font-bold text-[#181d2b]">Ingresos</h3>
             <p className="text-[13px] text-muted-foreground">
-              Total ganado del {periodNoun}, con IVA
+              {carriesOver
+                ? "Con las reservas que pasan de un período a otro, con IVA"
+                : `Total ganado del ${periodNoun}, con IVA`}
             </p>
           </div>
           <p className="shrink-0 font-heading text-[23px] font-extrabold text-[#181d2b] laptop:text-[26px]">
-            {signedAmount(earnedClp)}
+            {signedAmount(income.totalClp)}
           </p>
+        </div>
+        <div className="px-3 pb-2">
+          {carriesOver ? (
+            <ul className="divide-y divide-border rounded-lg bg-muted px-3">
+              <li className="flex items-baseline justify-between gap-3 py-2 text-sm">
+                <span className="font-semibold text-[#181d2b]">
+                  Total ganado del {periodNoun}
+                </span>
+                <span className="shrink-0 font-semibold">
+                  {currency.format(earnedClp)}
+                </span>
+              </li>
+              <CarryoverRows
+                amountClp={-income.outgoingClp}
+                items={income.outgoing}
+                label={
+                  month
+                    ? `Pasa a ${monthName(nextMonth(month))}`
+                    : "Pasa al año siguiente"
+                }
+              />
+              <CarryoverRows
+                amountClp={income.incomingClp}
+                items={income.incoming}
+                label={`Remanente del ${periodNoun} anterior`}
+              />
+            </ul>
+          ) : null}
+          {data.carryovers ? null : (
+            <p className="text-[13px] text-muted-foreground">
+              No pudimos leer las reservas que pasaste al mes siguiente: aquí
+              cada una cuenta en el mes de su entrada.
+            </p>
+          )}
+          {month && data.carryovers ? (
+            <Link
+              className="inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:underline"
+              href={`/admin/reservas/mes-siguiente?month=${month}`}
+            >
+              Elegir reservas que pasan a {monthName(nextMonth(month))}
+            </Link>
+          ) : null}
         </div>
         {group("variable")}
         {group(

@@ -3,7 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { CashFlowData, CashFlowExpense } from "@/features/admin/cash-flow";
+import type {
+  CashFlowCarryover,
+  CashFlowData,
+  CashFlowExpense,
+} from "@/features/admin/cash-flow";
 import {
   CashFlowSection,
   type CashFlowActions,
@@ -25,10 +29,20 @@ const loan: CashFlowExpense = {
   startsMonth: "2026-01",
 };
 
+const late: CashFlowCarryover = {
+  amountClp: 42_000,
+  checkIn: "2026-12-30",
+  guest: "Ana Rojas",
+  month: "2027-01",
+  paymentPending: true,
+  reservationId: "00000000-0000-4000-8000-000000000009",
+};
+
 const dataWith = (
   expenses: readonly CashFlowExpense[],
   change: Partial<CashFlowData> = {}
 ): CashFlowData => ({
+  carryovers: [],
   currentMonth: "2026-12",
   expenses,
   vat: [{ calculatedClp: 19_000, month: "2026-12" }],
@@ -252,6 +266,45 @@ describe("cash flow section", () => {
       "No pudimos cargar los gastos"
     );
     expect(screen.queryByText("Utilidad neta")).not.toBeInTheDocument();
+  });
+
+  it("moves late reservations between months and shows them as the remanente", () => {
+    const { unmount } = render(
+      <Harness data={dataWith([light], { carryovers: [late] })} />
+    );
+    // 119.000 earned, minus the 42.000 that January keeps.
+    expect(digits(rowOf("Ingresos"))).toContain("77.000");
+    expect(digits(screen.getByRole("list", { name: "Pasa a enero" }))).toBe(
+      "AnaRojas,entradael30dic(pagopendiente)$42.000"
+    );
+    expect(digits(rowOf("Utilidad operacional"))).toContain("32.000");
+    expect(
+      screen.getByRole("link", { name: "Elegir reservas que pasan a enero" })
+    ).toHaveAttribute("href", "/admin/reservas/mes-siguiente?month=2026-12");
+    unmount();
+
+    render(
+      <CashFlowSection
+        actions={actionsWith()}
+        data={dataWith([], { carryovers: [late], currentMonth: "2027-01" })}
+        earnedClp={100_000}
+        onChange={vi.fn()}
+        period={{ month: "2027-01", year: 2027 }}
+      />
+    );
+    expect(digits(rowOf("Ingresos"))).toContain("142.000");
+    expect(
+      screen.getByRole("list", { name: "Remanente del mes anterior" })
+    ).toHaveTextContent("Ana Rojas");
+  });
+
+  it("says that moved reservations could not be read and offers no choice", () => {
+    render(<Harness data={dataWith([light], { carryovers: null })} />);
+    expect(digits(rowOf("Ingresos"))).toContain("119.000");
+    expect(
+      screen.getByText(/No pudimos leer las reservas que pasaste/)
+    ).toBeVisible();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("lets the IVA be set by hand, says so, and goes back to the calculated one", async () => {
