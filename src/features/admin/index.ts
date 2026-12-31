@@ -7,7 +7,12 @@ export {
   type AdminDashboardPeriod,
   type AdminDashboardSummary,
 } from "./dashboard";
-export type { CashFlowExpense } from "./cash-flow";
+export type {
+  CashFlowCarryover,
+  CashFlowExpense,
+  CashFlowReservation,
+} from "./cash-flow";
+export type { CashFlowCarryoverRepository } from "./cash-flow-carryover-repository";
 export type { CashFlowExpenseRepository } from "./cash-flow-repository";
 export type { CashFlowVatRepository } from "./cash-flow-vat-repository";
 export {

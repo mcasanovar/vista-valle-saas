@@ -20,6 +20,7 @@ import {
   everyDayOf,
   getAdminDashboardMonthlySummary,
   isWithin,
+  occupancyPercentageOf,
   validStatuses,
   vatByMonthOf,
   type AdminDashboardChannelBreakdown,
@@ -41,13 +42,16 @@ import { requireAdministrator } from "@/infrastructure/auth/authorization";
 import { captureServerException } from "@/infrastructure/observability/sentry";
 
 import {
+  cashFlowBoundsOf,
   cashFlowMonthsOf,
   cashFlowVatOf,
   previousMonth,
   type CashFlowData,
   type CashFlowExpense,
 } from "./cash-flow";
+import type { CashFlowCarryoverRepository } from "./cash-flow-carryover-repository";
 import {
+  getCashFlowCarryoverRepository,
   getCashFlowExpenseRepository,
   getCashFlowVatRepository,
 } from "./cash-flow-source";
@@ -184,9 +188,7 @@ function averageOccupancy(
     }),
     { available: 0, occupied: 0 }
   );
-  return totals.available === 0
-    ? 0
-    : Math.round((totals.occupied / totals.available) * 100);
+  return occupancyPercentageOf(totals.occupied, totals.available);
 }
 
 /**
@@ -248,6 +250,8 @@ export type MockDashboardReservation = Readonly<{
   checkOut: string;
   roomId: string;
   payments: readonly MockDashboardPayment[];
+  /** `YYYY-MM` it was moved to (`carry-over-late-reservations`); absent otherwise. */
+  countsInMonth?: string;
   /** Net total of a reservation that requires an invoice; absent otherwise. */
   invoicedNetClp?: number;
 }>;
@@ -263,6 +267,30 @@ function approvedAmount(reservation: MockDashboardReservation): number {
   return reservation.payments
     .filter((payment) => payment.status === "approved")
     .reduce((total, payment) => total + payment.amountClp, 0);
+}
+
+/** Same rule as `countingDay` in `admin-dashboard-summary-source.ts`. */
+function countingDayOf({
+  checkIn,
+  countsInMonth,
+}: MockDashboardReservation): string {
+  const firstDay = countsInMonth ? `${countsInMonth}-01` : checkIn;
+  return firstDay > checkIn ? firstDay : checkIn;
+}
+
+/** Nights in `range`, plus those slept before the month it was moved to. */
+function occupiedNightsOf(
+  reservation: MockDashboardReservation,
+  range: AdminDashboardMonthRange
+): number {
+  const { checkIn, checkOut } = reservation;
+  const day = countingDayOf(reservation);
+  const nights = overlapNights(day, checkOut, range);
+  return day > checkIn && isWithin(day, range)
+    ? nights +
+        daysBetweenInclusive(checkIn, checkOut < day ? checkOut : day) -
+        1
+    : nights;
 }
 
 function overlapNights(
@@ -291,7 +319,7 @@ export function aggregateMockMonthlySummary(
   vatRange?: AdminDashboardMonthRange
 ): MonthlySummaryCore {
   const inRange = ledger.filter((reservation) =>
-    isWithin(reservation.checkIn, range)
+    isWithin(countingDayOf(reservation), range)
   );
   const validReservations = inRange.filter((reservation) =>
     (validStatuses as readonly string[]).includes(reservation.status)
@@ -320,17 +348,13 @@ export function aggregateMockMonthlySummary(
           : daysBetweenInclusive(availableFrom, range.to);
       const occupiedNights = validReservations
         .filter((row) => row.roomId === room.id && approvedAmount(row) > 0)
-        .reduce(
-          (total, row) =>
-            total + overlapNights(row.checkIn, row.checkOut, range),
-          0
-        );
+        .reduce((total, row) => total + occupiedNightsOf(row, range), 0);
       return Object.freeze({
         availableNights,
-        occupancyPercentage:
-          availableNights === 0
-            ? 0
-            : Math.round((occupiedNights / availableNights) * 100),
+        occupancyPercentage: occupancyPercentageOf(
+          occupiedNights,
+          availableNights
+        ),
         occupiedNights,
         roomId: room.id,
         roomName: room.name,
@@ -338,7 +362,7 @@ export function aggregateMockMonthlySummary(
     });
 
   const dailySales = everyDayOf(range).map((day) => {
-    const rows = validReservations.filter((row) => row.checkIn === day);
+    const rows = validReservations.filter((row) => countingDayOf(row) === day);
     return Object.freeze({
       amountClp: rows.reduce((total, row) => total + approvedAmount(row), 0),
       day,
@@ -381,8 +405,8 @@ export function aggregateMockMonthlySummary(
         row.invoicedNetClp !== undefined &&
         (validStatuses as readonly string[]).includes(row.status) &&
         vatRange &&
-        isWithin(row.checkIn, vatRange)
-          ? [{ checkIn: row.checkIn, totalClp: row.invoicedNetClp }]
+        isWithin(countingDayOf(row), vatRange)
+          ? [{ day: countingDayOf(row), totalClp: row.invoicedNetClp }]
           : []
       )
     ),
@@ -414,21 +438,27 @@ type ListCashFlowExpenses = (
   from: string,
   to: string
 ) => Promise<readonly CashFlowExpense[]>;
+type ListCarryovers = CashFlowCarryoverRepository["listBetween"];
 type ListManualVat = CashFlowVatRepository["listBetween"];
 
-type LoadedCashFlow = Pick<CashFlowData, "currentMonth" | "expenses"> &
+type LoadedCashFlow = Pick<
+  CashFlowData,
+  "carryovers" | "currentMonth" | "expenses"
+> &
   Readonly<{ manualVat: Awaited<ReturnType<ListManualVat>> | null }>;
 
-/** Without the amounts set by hand, the cash flow says it uses the calculated ones. */
-async function loadManualVat(
-  from: string,
-  to: string,
-  listManualVat: ListManualVat
-) {
+/**
+ * Without the amounts set by hand, or the reservations moved to another month,
+ * the cash flow goes on and says what it could not read.
+ */
+async function loadOptional<Result>(
+  event: string,
+  load: () => Promise<Result>
+): Promise<Result | null> {
   try {
-    return await listManualVat(from, to);
+    return await load();
   } catch (error) {
-    await captureServerException("cash_flow.manual_vat_load_failed", error);
+    await captureServerException(event, error);
     return null;
   }
 }
@@ -436,21 +466,31 @@ async function loadManualVat(
 /**
  * A failure here only leaves the cash flow out: the rest of the summary stays
  * available, and no profit is shown over expenses that could not be read. Its
- * two queries run one after the other, so they take a single connection while
+ * queries run one after the other, so they take a single connection while
  * the rest of the summary loads.
  */
 async function loadCashFlow(
   period: AdminDashboardPeriod,
-  listExpenses: ListCashFlowExpenses,
-  listManualVat: ListManualVat
+  {
+    listCarryovers,
+    listCashFlowExpenses,
+    listManualVat,
+  }: Pick<
+    AdminDashboardDependencies,
+    "listCarryovers" | "listCashFlowExpenses" | "listManualVat"
+  >
 ): Promise<LoadedCashFlow | null> {
-  const from = period.month ?? `${period.year}-01`;
-  const to = period.month ?? `${period.year}-12`;
+  const { from, to } = cashFlowBoundsOf(period);
   try {
     return Object.freeze({
       currentMonth: currentMonth(),
-      expenses: await listExpenses(from, to),
-      manualVat: await loadManualVat(from, to, listManualVat),
+      expenses: await listCashFlowExpenses(from, to),
+      manualVat: await loadOptional("cash_flow.manual_vat_load_failed", () =>
+        listManualVat(from, to)
+      ),
+      carryovers: await loadOptional("cash_flow.carryovers_load_failed", () =>
+        listCarryovers(from, to)
+      ),
     });
   } catch (error) {
     await captureServerException("cash_flow.expenses_load_failed", error);
@@ -461,9 +501,10 @@ async function loadCashFlow(
 function toCashFlowData(
   period: AdminDashboardPeriod,
   core: MonthlySummaryCore,
-  { currentMonth, expenses, manualVat }: LoadedCashFlow
+  { carryovers, currentMonth, expenses, manualVat }: LoadedCashFlow
 ): CashFlowData {
   return Object.freeze({
+    carryovers,
     currentMonth,
     expenses,
     vat: cashFlowVatOf(
@@ -477,6 +518,7 @@ function toCashFlowData(
 
 type AdminDashboardDependencies = Readonly<{
   listAlerts: () => Promise<readonly OperationalAlert[]>;
+  listCarryovers: ListCarryovers;
   listCashFlowExpenses: ListCashFlowExpenses;
   listManualVat: ListManualVat;
   listMonthlyLedger: () => readonly MockDashboardReservation[];
@@ -486,6 +528,8 @@ type AdminDashboardDependencies = Readonly<{
 
 const dashboardDependencies: AdminDashboardDependencies = Object.freeze({
   listAlerts: async () => (await getOperationalAlerts()) ?? [],
+  listCarryovers: (from, to) =>
+    getCashFlowCarryoverRepository().listBetween(from, to),
   listCashFlowExpenses: (from, to) =>
     getCashFlowExpenseRepository().listBetween(from, to),
   listManualVat: (from, to) => getCashFlowVatRepository().listBetween(from, to),
@@ -542,11 +586,7 @@ export function createAdminDashboardSource(
         ),
         getOperationalAlerts(),
         listAdminReservations(db, { page: 1, pageSize: recentLimit }),
-        loadCashFlow(
-          period,
-          dependencies.listCashFlowExpenses,
-          dependencies.listManualVat
-        ),
+        loadCashFlow(period, dependencies),
       ]);
 
       return toSummary(
@@ -590,11 +630,7 @@ export function createAdminDashboardSource(
         )
       ),
       dependencies.listAlerts(),
-      loadCashFlow(
-        period,
-        dependencies.listCashFlowExpenses,
-        dependencies.listManualVat
-      ),
+      loadCashFlow(period, dependencies),
     ]);
 
     return toSummary(

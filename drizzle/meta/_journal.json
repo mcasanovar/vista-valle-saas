@@ -162,6 +162,13 @@
       "when": 1798646323146,
       "tag": "0022_cash_flow_vat_amounts",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798727321117,
+      "tag": "0023_cash_flow_carryovers",
+      "breakpoints": true
     }
   ]
 }
